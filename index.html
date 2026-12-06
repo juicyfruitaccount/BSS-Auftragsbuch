@@ -177,6 +177,12 @@ ol.steps li.done span{color:var(--court)}
 .seg.wide{display:flex;width:100%}.seg.wide button{flex:1}.seg button:disabled{opacity:.45;cursor:not-allowed}
 tr.grp td{font-family:var(--f-display);font-weight:700;font-size:1.05rem;background:var(--surface-2);padding-top:10px}
 [hidden]{display:none!important}
+.p-twint{color:#fff;background:#111}
+.twint-box{display:grid;gap:8px;background:var(--surface-2)}
+.twint-row{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+.twint-row:last-of-type{border-bottom:0}
+.twint-row b{font-family:var(--f-display);font-size:1.25rem}
+.twint-row .k{color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.06em}
 .p-test{color:var(--info);background:var(--info-bg)}
 .p-quick{color:var(--ball-ink);background:var(--ball)}
 .quickp{border-color:var(--ball);border-width:2px}
@@ -467,7 +473,7 @@ function orderCard(o,showWho=true){
   const late=o.dueAt&&o.dueAt<t&&(o.status==='angenommen'||o.status==='in_arbeit');
   const nx=NEXT[o.status];
   return `<article class="order s-${o.status}">
-    <div class="o-top"><span class="o-no num">#${pad(o.no).padStart(4,'0')}</span><span class="pill st-${o.status}">${STATUS[o.status]}</span><span class="pill ${o.paid?'p-paid':'p-open'}">${o.paid?'Bezahlt':'Offen'}</span>${o.quick?'<span class="pill p-quick">Nacherfassen</span>':''}${o.test?'<span class="pill p-test" title="Automatischer Testauftrag, zählt nicht in Umsatz und Reports">Test</span>':''}<span class="sp"></span><span class="o-price num">${money(total(o))}</span></div>
+    <div class="o-top"><span class="o-no num">#${pad(o.no).padStart(4,'0')}</span><span class="pill st-${o.status}">${STATUS[o.status]}</span><span class="pill ${o.paid?'p-paid':'p-open'}">${o.paid?'Bezahlt':'Offen'}</span>${o.quick?'<span class="pill p-quick">Nacherfassen</span>':''}${o.twintAt&&!o.paid?`<span class="pill p-twint" title="TWINT-Anfrage am ${fmtD(o.twintAt)} gesendet">TWINT angefragt</span>`:''}${o.test?'<span class="pill p-test" title="Automatischer Testauftrag, zählt nicht in Umsatz und Reports">Test</span>':''}<span class="sp"></span><span class="o-price num">${money(total(o))}</span></div>
     ${showWho?`<div class="o-who"><a data-act="openCustomer" data-id="${c?c.id:''}">${esc(c?c.name:'Unbekannt')}</a>${r?' · '+esc(racketName(r))+(r.pattern?` <span class="hint">${esc(r.pattern)}</span>`:''):(o.racketNote?' · '+esc(o.racketNote):'')}</div>`:(r?`<div class="o-who">${esc(racketName(r))}</div>`:(o.racketNote?`<div class="o-who">${esc(o.racketNote)}</div>`:''))}
     <div class="o-spec">${stringTxt(o)} ${tensionTxt(o)?`· <span class="tension num">${tensionTxt(o)}</span>`:''}${o.prestretch&&o.prestretch!=='0%'?` · Vordehnung ${esc(o.prestretch)}`:''}${o.knots?` · ${esc(o.knots)} Knoten`:''}</div>
     ${r&&o.status!=='abgeholt'&&tuningLines(r).length?`<div class="o-meta"><span class="pill st-in_arbeit">Tuning</span> ${tuningLines(r).map(esc).join(' · ')}</div>`:(r&&o.status!=='abgeholt'&&(r.tuning||{}).wanted?`<div class="o-meta"><span class="pill st-in_arbeit">Tuning gewünscht</span></div>`:'')}
@@ -574,6 +580,8 @@ function vSettings(){
     <label class="f"><span>Adresse und Kontakt</span><textarea id="s-address" name="address" placeholder="Strasse&#10;PLZ Ort&#10;Telefon">${esc(st.address)}</textarea></label>
     <label class="f"><span>Standard-Arbeitspreis (CHF)</span><input id="s-labor" name="labor" inputmode="decimal" value="${esc(st.labor)}"></label>
     <label class="f"><span>Vorlage «Schläger ist fertig»</span><textarea id="s-msg" name="msg">${esc(st.msg)}</textarea></label>
+    <label class="f"><span>Zusatz bei TWINT-Anfrage</span><input id="s-twintMsg" name="twintMsg" value="${esc(st.twintMsg??TWINT_MSG)}"></label>
+    <label class="check"><input id="s-twintDefault" type="checkbox" name="twintDefault" ${st.twintDefault?'checked':''}> TWINT-Anfrage beim Informieren standardmässig ankreuzen</label>
     <p class="hint">Platzhalter: {vorname}, {name}, {schlaeger}, {saite}, {betrag}</p>
     <div><button class="btn primary">Speichern</button></div></form>
   <div class="panel"><h3>Datensicherung</h3><p class="hint">Deine Daten liegen in deiner Supabase-Datenbank und sind auf allen Geräten gleich, auf denen du angemeldet bist. Eine zusätzliche Sicherung von Zeit zu Zeit schadet trotzdem nicht.</p>
@@ -1037,6 +1045,24 @@ async function tuningPdf(id,btn){const o=S.orders.find(x=>x.id===id),c=cust(o.cu
     else{await DL.save({filename:fname,data:blob});toast('PDF gespeichert')}
   }catch(e){toast('PDF konnte nicht erstellt werden.')}btn.disabled=false}
 
+/* ---------- TWINT-Betragsanfrage ---------- */
+let msgCtx=null;
+const TWINT_MSG='Ich schicke dir gleich eine TWINT-Anfrage über {betrag}.';
+function fillMsg(tpl,o){const c=cust(o.customerId)||{},r=rack(c,o.racketId);
+  return String(tpl||'').replace(/\{vorname\}/g,firstName(c.name)).replace(/\{name\}/g,c.name||'').replace(/\{schlaeger\}/g,r?racketName(r):'Schläger').replace(/\{saite\}/g,o.main||'').replace(/\{betrag\}/g,money(total(o)))}
+function twPhone(c){return String((c&&c.phone)||'').replace(/[^\d+]/g,'')}
+function twReason(o){return `Besaitung Auftrag #${o.no}`}
+function twLine(o){return fillMsg(S.settings.twintMsg??TWINT_MSG,o)}
+function msgText(){const o=S.orders.find(x=>x.id===msgCtx.id);return msgCtx.base+(msgCtx.on&&twLine(o)?'\n'+twLine(o):'')}
+function markTwint(o){if(!o||o.twintAt===today())return;o.twintAt=today();render();const st=$('#tw-status');if(st)st.textContent='Als «TWINT angefragt» markiert';}
+function twintBox(o,c){const ph=twPhone(c);
+  if(!ph)return `<p class="hint" style="margin:0">Beim Kunden ist keine Handynummer hinterlegt. Ergänze sie, damit du die Anfrage in TWINT senden kannst.</p><div><button class="btn sm" data-act="editCustomer" data-id="${c.id}">Kontaktdaten ergänzen</button></div>`;
+  return `<div class="twint-row"><div><div class="k">Betrag laut Rechnung</div><b class="num" id="tw-amount">${money(total(o))}</b></div><button class="btn sm" data-act="twCopy" data-id="amount">Kopieren</button></div>
+  <div class="twint-row"><div><div class="k">Handynummer</div><b class="num" id="tw-phone">${esc(c.phone)}</b></div><button class="btn sm" data-act="twCopy" data-id="phone">Kopieren</button></div>
+  <div class="twint-row"><div><div class="k">Zahlungsgrund</div><span id="tw-reason">${esc(twReason(o))}</span></div><button class="btn sm" data-act="twCopy" data-id="reason">Kopieren</button></div>
+  <p class="hint" style="margin:0">In deiner TWINT-App: <b>Anfordern</b> antippen, Betrag und Handynummer einfügen, Zahlungsgrund als Nachricht, senden. Eine App kann die Anfrage nicht selbst auslösen.</p>
+  <p class="hint" id="tw-status" style="margin:0">${o.twintAt?`Bereits am ${fmtD(o.twintAt)} angefragt.`:''}</p>`}
+
 /* ---------- Formulare ---------- */
 function customerForm(c){const n=!c;c=c||{name:'',phone:'',email:'',address:'',notes:''};
   openModal(`<form data-submit="saveCustomer" data-id="${n?'':c.id}" style="display:grid;gap:14px"><div class="sheet-h"><h3>${n?'Neuer Kunde':'Kunde bearbeiten'}</h3><button type="button" class="btn ghost sm" data-act="close">Schliessen</button></div>
@@ -1191,14 +1217,20 @@ const A={
   delString(id){confirmBox('Saite aus dem Katalog entfernen? Bestehende Aufträge bleiben unverändert.','Entfernen',()=>{S.strings=S.strings.filter(s=>s.id!==id);render()})},
   copyTxt(t){copy(t)},
   message(id){const o=S.orders.find(x=>x.id===id),c=cust(o.customerId)||{},r=rack(c,o.racketId);
-    const txt=S.settings.msg.replace(/\{vorname\}/g,firstName(c.name)).replace(/\{name\}/g,c.name||'').replace(/\{schlaeger\}/g,r?racketName(r):'Schläger').replace(/\{saite\}/g,o.main||'').replace(/\{betrag\}/g,money(total(o)));
-    const wa=waLink(c.phone,txt);
+    const txt=fillMsg(S.settings.msg,o);
+    const on=!!S.settings.twintDefault&&!!twPhone(c);
+    msgCtx={id,base:txt,on};
     openModal(`<div class="sheet-h"><h3>${esc(c.name||'Kunde')} informieren</h3><button class="btn ghost sm" data-act="close">Schliessen</button></div>
-    <label class="f"><span>Nachricht</span><textarea id="msgtxt" style="min-height:120px">${esc(txt)}</textarea></label>
+    <label class="f"><span>Nachricht</span><textarea id="msgtxt" style="min-height:120px" data-input="msgEdit">${esc(msgText())}</textarea></label>
+    <label class="check"><input id="tw-on" type="checkbox" data-change="twToggle" ${on?'checked':''}> TWINT-Betragsanfrage senden</label>
+    <div id="tw-box" class="panel twint-box" ${on?'':'hidden'}>${twintBox(o,c)}</div>
     <dl class="spec"><dt>Telefon</dt><dd class="num" style="user-select:all">${esc(c.phone||'–')}</dd><dt>E-Mail</dt><dd style="user-select:all;word-break:break-all">${esc(c.email||'–')}</dd></dl>
     <p class="hint">Text kopieren und in WhatsApp, SMS oder Mail einfügen. Der WhatsApp-Knopf öffnet den Chat mit vorbereitetem Text, gesendet wird erst, wenn du dort auf Senden tippst.</p>
-    <div class="sheet-f"><button class="btn" data-act="copyMsg">Text kopieren</button>${wa?`<a class="btn primary" id="walink" href="${esc(wa)}" target="_blank" rel="noopener">In WhatsApp öffnen</a>`:''}</div>`)},
-  copyMsg(){const t=$('#msgtxt');copy(t.value,t)},
+    <div class="sheet-f"><button class="btn" data-act="copyMsg">Text kopieren</button>${waLink(c.phone,'x')?`<a class="btn primary" id="walink" data-act="waSent" href="${esc(waLink(c.phone,msgText()))}" target="_blank" rel="noopener">In WhatsApp öffnen</a>`:''}</div>`)},
+  twCopy(what){const o=S.orders.find(x=>x.id===msgCtx.id),c=cust(o.customerId)||{};
+    const v={amount:total(o).toFixed(2),phone:twPhone(c),reason:twReason(o)}[what];markTwint(o);copy(v);},
+  waSent(){if(msgCtx&&msgCtx.on)markTwint(S.orders.find(x=>x.id===msgCtx.id))},
+  copyMsg(){const t=$('#msgtxt');if(msgCtx&&msgCtx.on)markTwint(S.orders.find(x=>x.id===msgCtx.id));copy(t.value,t)},
   receipt(id){const o=S.orders.find(x=>x.id===id),c=cust(o.customerId)||{},r=rack(c,o.racketId),st=S.settings;
     if(!o.receiptAt){o.receiptAt=today();save()}
     const strLine=o.cross&&o.cross!==o.main?`Saiten Hybrid: ${o.main} / ${o.cross}`:`Saite: ${o.main}`;
@@ -1237,7 +1269,7 @@ const A={
   wipe(){confirmBox('Wirklich alle Kunden, Aufträge und Saiten löschen? Das kann nicht rückgängig gemacht werden.','Alles löschen',()=>{S=blank();render();toast('Alle Daten gelöscht')})}
 };
 const SUBMIT={
-  saveSettings(f){const d=fd(f);Object.assign(S.settings,{name:d.name,address:d.address,labor:num(d.labor),msg:d.msg});render();toast('Gespeichert')},
+  saveSettings(f){const d=fd(f);Object.assign(S.settings,{name:d.name,address:d.address,labor:num(d.labor),msg:d.msg,twintMsg:d.twintMsg,twintDefault:!!f.querySelector('#s-twintDefault').checked});render();toast('Gespeichert')},
   saveCustomer(f){const d=fd(f),id=f.dataset.id;let c;
     if(id){c=cust(id);Object.assign(c,d)}else{c={id:uid(),...d,rackets:[]};S.customers.push(c)}
     if(returnToOrder&&!id){returnToOrder=false;closeModal();render();orderForm(null,{customerId:c.id});return}
@@ -1302,6 +1334,8 @@ const CHANGE={
   repFrom(el){ui.rep.from=el.value;ui.rep.excluded.clear();render()},
   repTo(el){ui.rep.to=el.value;ui.rep.excluded.clear();render()},
   repOnly(el){ui.rep.only=el.checked;render()},
+  twToggle(el){msgCtx.on=el.checked;$('#tw-box').hidden=!el.checked;CHANGE.msgSync()},
+  msgSync(){const t=$('#msgtxt');if(t)t.value=msgText();const a=$('#walink');if(a){const o=S.orders.find(x=>x.id===msgCtx.id),c=cust(o.customerId)||{};a.href=waLink(c.phone,t?t.value:msgText())}},
   kbStart(el){ui.rep.kbStart=el.value;render()},
   pYear(el){ui.pyear=+el.value;render()},
   pvat(){$('#pu-vat').innerHTML=vatHtml($('#pu-total').value,$('#pu-rate').value)},
@@ -1309,11 +1343,13 @@ const CHANGE={
   repAll(el){if(el.checked)ui.rep.excluded.clear();else repRows().forEach(o=>ui.rep.excluded.add(o.id));render()},
   restoreFile(el){const file=el.files[0];if(!file)return;const rd=new FileReader();rd.onload=()=>{$('#rs').value=rd.result};rd.readAsText(file)}
 };
-document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b){if(b.tagName==='A'&&b.href)return;e.preventDefault();A[b.dataset.act]?.(b.dataset.id,b);return}if(e.target.id==='modal')closeModal()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b){if(b.tagName==='A'&&b.href){A[b.dataset.act]?.(b.dataset.id,b);return}e.preventDefault();A[b.dataset.act]?.(b.dataset.id,b);return}if(e.target.id==='modal')closeModal()});
 document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;SUBMIT[f.dataset.submit]?.(f,e.submitter)});
 document.addEventListener('change',e=>{if(e.target.hasAttribute&&e.target.hasAttribute('data-fmt1'))e.target.value=fmt1(e.target.value);const k=e.target.dataset.change;if(k)CHANGE[k](e.target);if(e.target.id==='year'){ui.year=+e.target.value;render()}});
 document.addEventListener('input',e=>{const t=e.target,k=t.dataset.input;
   if(k==='pvat'){CHANGE.pvat();return}
+  if(k==='msgEdit'){const a=$('#walink');if(a){const o=S.orders.find(x=>x.id===msgCtx.id),c=cust(o.customerId)||{};a.href=waLink(c.phone,t.value)}
+    const o=S.orders.find(x=>x.id===msgCtx.id),line=twLine(o);msgCtx.base=msgCtx.on&&line&&t.value.endsWith('\n'+line)?t.value.slice(0,-(line.length+1)):t.value;return}
   if(k==='q'||k==='cq'||k==='pq'){ui[k]=t.value;const pos=t.selectionStart;render();const n=$('#'+k);n.focus();n.setSelectionRange(pos,pos);return}
   if(k==='qsearch'){Q.name=t.value;$('#q-sugg').innerHTML=qSuggest(t.value);return}
   if(k==='disc'){draft.dVal=t.value;$('#ck-sum').innerHTML=sumHtml();document.querySelectorAll('[data-act="dQuick"]').forEach(b=>b.setAttribute('aria-pressed',draft.dType==='pct'&&num(t.value)===+b.dataset.id));return}

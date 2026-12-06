@@ -28,8 +28,9 @@ export function useBrowser() {
 const getBrowser = () => (browserP ||= chromium.launch());
 
 /** Lädt die App. rows = Startinhalt der Datenbank, session=false zeigt die Anmeldung. */
-export async function openApp({ rows = [], session = true, failWrites = 0, viewport = { width: 1200, height: 900 }, now = NOW } = {}) {
+export async function openApp({ rows = [], session = true, failWrites = 0, viewport = { width: 1200, height: 900 }, now = NOW, clipboard = false } = {}) {
   const ctx = await (await getBrowser()).newContext({ viewport, locale: 'de-CH', timezoneId: 'Europe/Zurich' });
+  if (clipboard) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e));
