@@ -96,6 +96,12 @@ set search_path = '' as $$
               else s end
   from (select regexp_replace(coalesce(v, ''), '[^0-9+]', '', 'g') s) x $$;
 
+-- Kurzer geheimer Schlüssel für den Bestätigungslink: 12 Zeichen, 60 Bit Zufall, ohne verwechselbare Zeichen
+create or replace function bss_private.tok() returns text language sql volatile
+set search_path = '' as $$
+  select string_agg(substr('23456789abcdefghijkmnpqrstuvwxyz', (get_byte(u, i) & 31) + 1, 1), '')
+    from (select uuid_send(gen_random_uuid()) u) x, unnest(array[0,1,2,3,4,5,10,11,12,13,14,15]) i $$;
+
 create or replace function bss_private.meta() returns jsonb language sql stable security definer
 set search_path = '' as $$
   select coalesce((select data->'settings' from public.docs
@@ -247,7 +253,7 @@ begin
 
   v_no := nextval('bss_private.web_no'); v_id := 'w' || replace(gen_random_uuid()::text, '-', '');
   insert into public.docs (owner, col, id, data, updated_at) values (v_owner, 'web', v_id, jsonb_build_object(
-    'id', v_id, 'no', v_no, 'tok', replace(gen_random_uuid()::text, '-', ''), 'st', 'neu',
+    'id', v_id, 'no', v_no, 'tok', bss_private.tok(), 'st', 'neu',
     'createdAt', now(), 'holdUntil', now() + interval '3 days',
     'vor', v_vor, 'nach', v_nach, 'tel', v_tel, 'note', bss_private.t(p->>'note', 500), 'pay', v_pay,
     'bring', to_char(v_bring, 'YYYY-MM-DD'), 'hol', to_char(v_hol, 'YYYY-MM-DD'),
@@ -266,7 +272,7 @@ create or replace function public.web_order(p_tok text) returns jsonb language p
 set search_path = '' as $$
 declare d jsonb; s jsonb := bss_private.meta();
 begin
-  if coalesce(p_tok, '') !~ '^[0-9a-f]{32}$' then return null; end if;
+  if coalesce(p_tok, '') !~ '^([0-9a-f]{32}|[2-9a-km-np-z]{12})$' then return null; end if;
   select data into d from public.docs where owner = (select owner from bss_private.web_owner) and col = 'web' and data->>'tok' = p_tok;
   if d is null then return null; end if;
   return (d - 'id' - 'tok' - 'holdUntil' - 'createdAt' - 'orderIds') || jsonb_build_object('name', coalesce(s->>'name', ''), 'address', coalesce(s->>'address', ''), 'mail', coalesce(s->'web'->>'mail', ''));
@@ -281,7 +287,7 @@ declare
   v_owner uuid; w jsonb; d jsonb; v_id text; v_cust jsonb; v_name text; r jsonb; v_meta jsonb; v_no int; v_oid text; v_ids jsonb := '[]'::jsonb;
   v_rid text; v_hits int; v_notes text;
 begin
-  if coalesce(p_tok, '') !~ '^[0-9a-f]{32}$' or p_yes is null then perform bss_private.fail('Der Link ist ungültig.'); end if;
+  if coalesce(p_tok, '') !~ '^([0-9a-f]{32}|[2-9a-km-np-z]{12})$' or p_yes is null then perform bss_private.fail('Der Link ist ungültig.'); end if;
   perform pg_advisory_xact_lock(727401);
   select owner into v_owner from bss_private.web_owner;
   select id, data into v_id, d from public.docs where owner = v_owner and col = 'web' and data->>'tok' = p_tok for update;

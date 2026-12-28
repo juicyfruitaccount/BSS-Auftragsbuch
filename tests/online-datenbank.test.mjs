@@ -160,3 +160,21 @@ test('Skript stoppt, wenn docs öffentlich lesbar ist', async () => {
   await db.exec('create policy offen on docs for select using (true)');
   await assert.rejects(db.exec(SQL), /STOPP/); await db.exec('rollback; drop policy offen on docs');
 });
+
+test('E-Mail bei neuem Auftrag: ohne Kundendaten, Fehler blockieren den Auftrag nie', async () => {
+  const MAIL = await readFile(new URL('../supabase/online-benachrichtigung.sql', import.meta.url), 'utf8');
+  await db.exec(`create schema vault; create table vault.decrypted_secrets(name text, decrypted_secret text); create schema net; create table net.sent(url text, body jsonb, headers jsonb);
+    create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds int default 2000) returns bigint language plpgsql as
+      $$ begin insert into net.sent values(url, body, headers); return 1; end $$;`);
+  await assert.rejects(db.exec(MAIL), /fehlt der Resend-Schlüssel/); await db.exec('rollback');
+  await db.exec(`insert into vault.decrypted_secrets values('bss_resend_key ','falsch')`); await assert.rejects(db.exec(MAIL), /beginnt nicht mit re_/); await db.exec('rollback');
+  await db.exec(`update vault.decrypted_secrets set decrypted_secret=E'\\n re_test \\n'`); await db.exec(MAIL); await db.exec(MAIL); await db.exec('delete from net.sent');
+  const { no } = await call('web_submit', P({ r: [R(), R()] }));
+  let m = await q('select * from net.sent'); assert.equal(m.length, 1);
+  assert.deepEqual([m[0].url, m[0].body.to, m[0].headers.Authorization], ['https://api.resend.com/emails', ['x@example.ch'], 'Bearer re_test']);
+  assert.match(m[0].body.text, /Schläger: 2\nTotal: CHF 94\.00/); assert.doesNotMatch(JSON.stringify(m[0].body), /Anna|Muster|79555/);
+  await call('web_answer', await tokOf(no), true); await put('orders', 'oX', { id: 'oX', no: 99 });
+  assert.equal((await q('select * from net.sent')).length, 1, 'nur neue Online-Aufträge lösen eine E-Mail aus');
+  await assert.rejects(anon(`select bss_private.web_mail('a','b')`), /permission denied/);
+  await db.exec('drop table net.sent'); assert.ok((await call('web_submit', P())).no > no);
+});
