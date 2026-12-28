@@ -92,7 +92,7 @@ function check(n){const d=S.d;err={};
   if(n===4&&!PAY[d.pay])err['d.pay']='Bitte Bezahlung wählen';
   return !Object.keys(err).length}
 
-/* Bestätigungsseite: Link aus der WhatsApp-Nachricht, …/auftrag/#b=<geheimer Schlüssel> */
+/* Bestätigungsseite: Link aus der WhatsApp-Nachricht, https://tennisandmore.ch/#<geheimer Schlüssel> */
 let T='',O=null,agree=false;
 const cond=o=>`<div class="box"><b>Konditionen</b><ul><li>Arbeit ${chf(o.r[0].labor)} pro Schläger, dazu Saite und Griffband gemäss Preisliste</li><li>Bei zwei verschiedenen Saiten zählt der Mittelwert beider Preise</li><li>Bei einer eigenen Saite entfällt ihr Preis</li></ul>${o.cond?`<p style="white-space:pre-line">${E(o.cond)}</p>`:''}</div>`;
 function vConfirm(){const o=O;let b;
@@ -125,7 +125,7 @@ document.addEventListener('input',e=>{const t=e.target;if(t.id==='agree'){agree=
   const k=b.split('.'),l=k.pop();let o=S;k.forEach(x=>o=o[x]);o[l]=t.type==='checkbox'?t.checked:t.value;delete err[b];
   if(t.tagName==='SELECT'||t.type==='checkbox')draw();else{save();if($('#side'))$('#side').innerHTML=side()}});
 function foot(x){$('#fo').textContent=[x.name,(x.address||'').replace(/\n/g,', ')].filter(Boolean).join(', ');$('#dsmail').textContent=mail(x.mail)?' an '+x.mail:''}
-async function boot(){const m=/^#b=([0-9a-f]{32})$/.exec(location.hash);T=m?m[1]:'';err={};fail='';busy=false;agree=false;view=()=>'<p>Wird geladen…</p>';
+async function boot(){const m=/^#(?:b=)?([0-9a-f]{32}|[2-9a-km-np-z]{12})$/.exec(location.hash);T=m?m[1]:'';err={};fail='';busy=false;agree=false;view=()=>'<p>Wird geladen…</p>';
   $('#ti').textContent=T?'Auftrag bestätigen':'Bespannungsauftrag erfassen';$('#su').textContent=T?'Bitte prüfe deine Angaben und bestätige den Auftrag.':'Drei kurze Schritte, danach bestätigst du den Auftrag auf deinem Handy.';draw();
   try{
     if(T){O=await rpc('web_order',{p_tok:T});if(O)foot(O);view=O?vConfirm:()=>info('Diesen Auftrag gibt es nicht mehr','Bitte prüfe, ob du den ganzen Link geöffnet hast.','<div><a class="b p lk" href="./">Neuen Auftrag erfassen</a></div>')}

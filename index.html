@@ -1175,7 +1175,7 @@ const WEB_DEF={active:false,week:{0:0,1:4,2:4,3:4,4:4,5:4,6:0},day:{},min:1,mail
 const webCfg=()=>({...WEB_DEF,...(S.settings.web||{})});
 function webSet(p){S.settings.web=JSON.parse(JSON.stringify({...webCfg(),...p}));render()}
 const webBase=()=>(webCfg().url||new URL('auftrag/',location.href.split(/[?#]/)[0]).href).replace(/#.*$/,'');
-const webLink=o=>webBase()+'#b='+o.tok;
+const webLink=o=>webBase()+'#'+o.tok;
 const webInt=v=>Math.max(0,Math.min(99,Math.round(num(v))));
 const webHeld=o=>(o.st==='neu'||o.st==='gesendet')&&Date.parse(o.holdUntil)>Date.now();
 const webCap=d=>{const w=webCfg();return webInt(w.day[d]??w.week[new Date(d+'T12:00').getDay()]??0)};

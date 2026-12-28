@@ -68,8 +68,8 @@ test('Kunde erfasst zwei Schläger, bestätigt über den Link, Auftrag steht im 
   await p.selectOption('#i-d-pay', 'twint'); await p.click('[data-a=send]'); await p.waitForSelector('text=Jetzt fehlt nur noch');
   await a.close();
 
-  const w = (await row('web'))[0]; assert.equal(w.total, 96);
-  const b = await site('#b=' + w.tok), q = b.page;
+  const w = (await row('web'))[0]; assert.equal(w.total, 96); assert.match(w.tok, /^[2-9a-z]{12}$/);
+  const b = await site('#' + w.tok), q = b.page;
   assert.match(await q.innerText('main'), /<b>Test<\/b>/, 'Eingaben erscheinen als Text'); assert.match(await q.innerText('main'), /CHF 96\.00/);
   await q.click('[data-a=yes]'); assert.match(await q.innerText('.e'), /Konditionen/); assert.ok(await wide(q));
   await q.check('#agree'); await q.click('[data-a=yes]'); await q.waitForSelector('text=ist bestätigt'); assert.match(await q.innerText('main'), /Teststrasse 1/);
@@ -89,7 +89,7 @@ test('Auftragsbuch: Eingang, WhatsApp-Link, Löschen', async () => {
   assert.equal(await app.page.innerText('#web-n'), '1'); await app.act('go', 'online');
   assert.match(await app.mainText(), /Anna Muster[\s\S]*Völkl V1/);
   await app.act('webMsg', 'w1'); const href = new URL(await app.page.getAttribute('#web-wa', 'href'));
-  assert.equal(href.pathname, '/41795550123'); assert.match(href.searchParams.get('text'), new RegExp('https://bss.test/auftrag/#b=' + 'a'.repeat(32)));
+  assert.equal(href.pathname, '/41795550123'); assert.match(href.searchParams.get('text'), new RegExp('https://bss.test/auftrag/#' + 'a'.repeat(32)));
   await app.act('webCopy', 'w1'); await app.page.waitForFunction(() => WEB[0].st === 'gesendet'); assert.equal(await app.page.isVisible('#web-n'), false);
   assert.equal((await app.writes()).filter(x => x.col === 'web').length, 0, 'App schreibt Online-Aufträge nie selbst');
   await app.act('close'); await app.act('webDel', 'w1'); await app.act('confirmYes'); await app.page.waitForFunction(() => !WEB.length);
