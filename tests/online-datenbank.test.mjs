@@ -167,7 +167,8 @@ test('E-Mail bei neuem Auftrag: ohne Kundendaten, Fehler blockieren den Auftrag 
     create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds int default 2000) returns bigint language plpgsql as
       $$ begin insert into net.sent values(url, body, headers); return 1; end $$;`);
   await assert.rejects(db.exec(MAIL), /fehlt der Resend-Schlüssel/); await db.exec('rollback');
-  await db.exec(`insert into vault.decrypted_secrets values('bss_resend_key',' re_test ')`); await db.exec(MAIL); await db.exec(MAIL); await db.exec('delete from net.sent');
+  await db.exec(`insert into vault.decrypted_secrets values('bss_resend_key ','falsch')`); await assert.rejects(db.exec(MAIL), /beginnt nicht mit re_/); await db.exec('rollback');
+  await db.exec(`update vault.decrypted_secrets set decrypted_secret=E'\\n re_test \\n'`); await db.exec(MAIL); await db.exec(MAIL); await db.exec('delete from net.sent');
   const { no } = await call('web_submit', P({ r: [R(), R()] }));
   let m = await q('select * from net.sent'); assert.equal(m.length, 1);
   assert.deepEqual([m[0].url, m[0].body.to, m[0].headers.Authorization], ['https://api.resend.com/emails', ['x@example.ch'], 'Bearer re_test']);

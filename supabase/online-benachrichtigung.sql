@@ -24,8 +24,11 @@ begin
   if to_regclass('vault.decrypted_secrets') is null then
     raise exception 'Der Supabase Vault ist nicht eingeschaltet (Integrations, Vault).';
   end if;
-  if not exists (select 1 from vault.decrypted_secrets where name = 'bss_resend_key' and trim(decrypted_secret) like 're\_%') then
-    raise exception 'Im Vault fehlt der Resend-Schlüssel. Bitte unter dem Namen bss_resend_key speichern (er beginnt mit re_).';
+  if not exists (select 1 from vault.decrypted_secrets where btrim(name, E' \t\r\n') = 'bss_resend_key') then
+    raise exception 'Im Vault fehlt der Resend-Schlüssel: Es gibt keinen Eintrag mit dem Namen bss_resend_key.';
+  end if;
+  if not exists (select 1 from vault.decrypted_secrets where btrim(name, E' \t\r\n') = 'bss_resend_key' and btrim(decrypted_secret, E' \t\r\n') like 're\_%') then
+    raise exception 'Der Eintrag bss_resend_key ist da, aber sein Wert beginnt nicht mit re_. Bitte den Schlüssel von Resend nochmals einfügen.';
   end if;
   if to_regnamespace('net') is null then create extension if not exists pg_net with schema extensions; end if;
 end $$;
@@ -35,7 +38,7 @@ create or replace function bss_private.web_mail(p_subject text, p_text text) ret
 set search_path = '' as $$
 declare v_key text; v_to text; v_id bigint;
 begin
-  select trim(decrypted_secret) into v_key from vault.decrypted_secrets where name = 'bss_resend_key' limit 1;
+  select btrim(decrypted_secret, E' \t\r\n') into v_key from vault.decrypted_secrets where btrim(name, E' \t\r\n') = 'bss_resend_key' and btrim(decrypted_secret, E' \t\r\n') like 're\_%' limit 1;
   if v_key is null then return null; end if;
   v_to := coalesce(nullif(trim(bss_private.meta()->'web'->>'mail'), ''), 'bellafioresportservices@gmail.com');
   select net.http_post(
