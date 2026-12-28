@@ -21,6 +21,9 @@ Die Adresse für die WhatsApp-Links steht im Auftragsbuch unter «Online», «Ko
 Einrichten: `supabase/online-auftraege.sql` einmal im Supabase SQL Editor ausführen,
 danach im Auftragsbuch unter «Online» die Plätze festlegen und auf «Einschalten» tippen.
 
+E-Mail bei neuem Auftrag (freiwillig): Resend-Schlüssel im Supabase Vault als `bss_resend_key` speichern,
+dann `supabase/online-benachrichtigung.sql` ausführen. Der Schlüssel gehört nie in dieses Repository.
+
 Sicherheit: Die Kundenseite hat keinen Zugriff auf die Tabelle `docs`, sondern nur auf vier
 geprüfte Datenbankfunktionen. Preise, Plätze und Eingaben prüft immer die Datenbank.
 In Supabase muss die öffentliche Registrierung ausgeschaltet sein (Authentication, «Allow new users to sign up»).
