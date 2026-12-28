@@ -74,7 +74,7 @@
           then(res, rej) {
             st.calls.push({ op: 'delete', col: c.col, id: c.id });
             if (st.failWrites > 0) { st.failWrites--; return ok({ error: { message: 'Netzwerkfehler (simuliert)' }, status: 503 }).then(res, rej); }
-            st.rows = st.rows.filter(r => !(r.owner === c.owner && r.col === c.col && r.id === c.id));
+            st.rows = st.rows.filter(r => !(r.owner === c.owner && r.col === c.col && (c.id === undefined || r.id === c.id)));
             return ok({ error: null }).then(res, rej);
           },
         };
@@ -85,6 +85,12 @@
 
   const client = {
     from,
+    rpc(name, args) {
+      st.calls.push({ op: 'rpc', name, args });
+      if (init.noWeb) return ok({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
+      if (name === 'web_sent') { const r = st.rows.find(x => x.col === 'web' && x.id === args.p_id); if (r) r.data.st = 'gesendet'; }
+      return ok({ data: null, error: null });
+    },
     auth: {
       getSession: () => ok({ data: { session: st.session }, error: null }),
       onAuthStateChange(cb) { st.authListeners.push(cb); return { data: { subscription: { unsubscribe() {} } } }; },

@@ -188,6 +188,14 @@ tr.grp td{font-family:var(--f-display);font-weight:700;font-size:1.05rem;backgro
 .quickp{border-color:var(--ball);border-width:2px}
 .quick-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
 body.noapp .fab{display:none}
+.navn{display:inline-block;margin-left:6px;min-width:20px;padding:0 6px;border-radius:99px;background:var(--ball);color:var(--ball-ink);font-size:.9rem;text-align:center}.navn[hidden]{display:none}
+.wcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.wcal>span{font-size:.8rem;color:var(--muted)}
+.wcal button{min-height:54px;padding:4px 0;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-weight:600;line-height:1.2;cursor:pointer}
+.wcal small{display:block;font-weight:500;font-size:.78rem;color:var(--court)}.wcal .zu{background:var(--surface-2);color:var(--muted)}.wcal .zu small{color:inherit}
+.wcal .own{border:2px solid var(--court)}.wcal .sel{background:var(--court);color:var(--court-ink)}.wcal .sel small{color:inherit}.wcal button:disabled{opacity:.45;cursor:default}
+.wstep{display:flex;align-items:center;gap:8px}.wstep b{font-family:var(--f-display);font-size:1.9rem;min-width:44px;text-align:center}.wstep .btn{min-width:46px;min-height:46px;font-size:1.3rem}
+.wweek{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.wweek label{text-align:center;font-size:.85rem;font-weight:600}.wweek input{padding:8px 2px;text-align:center}
+.witem{display:flex;gap:10px;align-items:center;min-height:44px;border-bottom:1px solid var(--line);cursor:pointer}.witem span{flex:1}.witem input{width:20px;height:20px;min-height:0;accent-color:var(--court)}
 .fab{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:8;background:var(--ball);color:var(--ball-ink);border:0;border-radius:999px;padding:14px 20px;font-family:var(--f-display);font-weight:700;font-size:1.15rem;letter-spacing:.02em;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer}
 @media (min-width:760px){.fab{display:none}}
 @media (max-width:759px){main{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}}
@@ -270,6 +278,7 @@ table.kb tr.kb-start td{color:var(--muted);font-style:italic}
   </div>
   <nav class="tabs" aria-label="Bereiche">
     <button data-act="go" data-id="auftraege">Aufträge</button>
+    <button data-act="go" data-id="online">Online<b id="web-n" class="navn" hidden></b></button>
     <button data-act="go" data-id="kunden">Kunden</button>
     <button data-act="go" data-id="einkauf">Einkauf</button>
     <button data-act="go" data-id="saiten">Stammdaten</button>
@@ -390,7 +399,9 @@ async function flush(){if(!DB||!ready)return;if(flushing){again=true;return}flus
   }finally{flushing=false}
   if(again){again=false;return flush()}
   setSync(ok?'ok':'error');if(!ok)setTimeout(flush,8000)}
+let WEB=[]; // Online-Aufträge: werden nur von der Datenbank geschrieben, nie von save()
 function applyOne(col,id,data){const k=col+'/'+id;
+  if(col==='web'){WEB=WEB.filter(x=>x.id!==id);if(data)WEB.push(data);return}
   if(col==='meta'){if(!data)return;const dirty=synced[k]!==stable(metaOf());synced[k]=stable(data);
     if(!dirty)S.settings={...blank().settings,...(data.settings||{})};S.nextNo=Math.max(S.nextNo||1,data.nextNo||1);return}
   const arr=S[col];if(!arr)return;const i=arr.findIndex(x=>x.id===id),local=i>=0?arr[i]:null;
@@ -402,7 +413,7 @@ async function fetchAll(){let all=[],from=0;
   return all}
 async function startSync(){ready=false;setSync('connecting');render();
   let rows;try{rows=await fetchAll()}catch(e){setSync('error');render();setTimeout(startSync,6000);return}
-  synced={};
+  synced={};WEB=[];
   if(!rows.length){S=blank();S.sample=false;
     try{const seed=await (await fetch('seed.json',{cache:'no-store'})).json();['strings','materials','models'].forEach(c=>{if(Array.isArray(seed[c])&&seed[c].length)S[c]=seed[c]})}catch(e){}
     ready=true;setSync('saving');render();flush()}
@@ -424,7 +435,7 @@ async function initSupa(){
   sb=window.supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{persistSession:true,autoRefreshToken:true}});DB=sb;
   const{data}=await sb.auth.getSession();
   if(data&&data.session){uidOwner=data.session.user.id;userEmail=data.session.user.email||'';startSync()}else{setSync('login');render()}
-  sb.auth.onAuthStateChange((ev,session)=>{if(ev==='SIGNED_OUT'){ready=false;uidOwner=null;S=blank();synced={};if(chan){sb.removeChannel(chan);chan=null}setSync('login');render()}})}
+  sb.auth.onAuthStateChange((ev,session)=>{if(ev==='SIGNED_OUT'){ready=false;uidOwner=null;S=blank();synced={};WEB=[];if(chan){sb.removeChannel(chan);chan=null}setSync('login');render()}})}
 S=blank();S.sample=false;
 
 if(!Array.isArray(S.materials))S.materials=S.sample?sampleMaterials():[];
@@ -442,6 +453,7 @@ function calc(o){const items=(o.items||[]).reduce((a,i)=>a+num(i.price)*(num(i.q
   if(num(d.value)>0)disc=d.type==='abs'?Math.min(num(d.value),sub):round05(sub*Math.min(num(d.value),100)/100);return{items,sub,disc,total:Math.max(0,sub-disc)}}
 const total=o=>calc(o).total;
 const discLabel=d=>d&&num(d.value)>0?(d.type==='abs'?'Rabatt':`Rabatt ${num(d.value)}%`):'';
+const isOwnString=n=>/^eigene saite/i.test(String(n||'').trim());
 const strPrice=n=>{const s=S.strings.find(x=>x.name.toLowerCase()===String(n||'').trim().toLowerCase());return s?num(s.price):null};
 const racketName=r=>r?[r.brand,r.model].filter(Boolean).join(' '):'';
 const firstName=n=>String(n||'').trim().split(/\s+/)[0]||'';
@@ -463,9 +475,10 @@ function render(){
   if(!ready&&dbState==='error'){$('#main').innerHTML='<div class="empty" style="padding:60px 10px"><b>Keine Verbindung</b><br>Ich versuche es gleich erneut. Prüfe deine Internetverbindung.</div>';return}
   if(dbState==='connecting'&&!ready){$('#main').innerHTML='<div class="empty" style="padding:60px 10px"><b>Daten werden geladen…</b><br>Das BSS-Auftragsbuch verbindet sich mit deinem Online-Speicher.</div>';return}
   document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-current',(b.dataset.id===ui.view||(ui.view==='kunde'&&b.dataset.id==='kunden'))?'page':'false'));
+  webBadge();
   const m=$('#main');
   const banner=S.sample?`<div class="banner"><span>Du siehst Beispieldaten zum Ausprobieren.</span><button class="btn sm" data-act="clearSample">Beispieldaten löschen und neu starten</button></div>`:'';
-  m.innerHTML=banner+({auftraege:vOrders,kunden:vCustomers,kunde:vCustomer,saiten:vStrings,einkauf:vPurchases,umsatz:vRevenue,reports:vReports,einstellungen:vSettings}[ui.view]||vOrders)();
+  m.innerHTML=banner+({auftraege:vOrders,online:vOnline,kunden:vCustomers,kunde:vCustomer,saiten:vStrings,einkauf:vPurchases,umsatz:vRevenue,reports:vReports,einstellungen:vSettings}[ui.view]||vOrders)();
   save();
 }
 function orderCard(o,showWho=true){
@@ -473,7 +486,7 @@ function orderCard(o,showWho=true){
   const late=o.dueAt&&o.dueAt<t&&(o.status==='angenommen'||o.status==='in_arbeit');
   const nx=NEXT[o.status];
   return `<article class="order s-${o.status}">
-    <div class="o-top"><span class="o-no num">#${pad(o.no).padStart(4,'0')}</span><span class="pill st-${o.status}">${STATUS[o.status]}</span><span class="pill ${o.paid?'p-paid':'p-open'}">${o.paid?'Bezahlt':'Offen'}</span>${o.quick?'<span class="pill p-quick">Nacherfassen</span>':''}${o.twintAt&&!o.paid?`<span class="pill p-twint" title="TWINT-Anfrage am ${fmtD(o.twintAt)} gesendet">TWINT angefragt</span>`:''}${o.test?'<span class="pill p-test" title="Automatischer Testauftrag, zählt nicht in Umsatz und Reports">Test</span>':''}<span class="sp"></span><span class="o-price num">${money(total(o))}</span></div>
+    <div class="o-top"><span class="o-no num">#${pad(o.no).padStart(4,'0')}</span><span class="pill st-${o.status}">${STATUS[o.status]}</span><span class="pill ${o.paid?'p-paid':'p-open'}">${o.paid?'Bezahlt':'Offen'}</span>${o.quick?'<span class="pill p-quick">Nacherfassen</span>':''}${o.web?`<span class="pill st-angenommen" title="Online-Auftrag ${esc(o.web)}">Online</span>`:''}${o.webPay==='twint'&&!o.paid&&!o.twintAt?'<span class="pill p-twint" title="Kunde möchte per TWINT im Voraus bezahlen">TWINT im Voraus</span>':''}${o.twintAt&&!o.paid?`<span class="pill p-twint" title="TWINT-Anfrage am ${fmtD(o.twintAt)} gesendet">TWINT angefragt</span>`:''}${o.test?'<span class="pill p-test" title="Automatischer Testauftrag, zählt nicht in Umsatz und Reports">Test</span>':''}<span class="sp"></span><span class="o-price num">${money(total(o))}</span></div>
     ${showWho?`<div class="o-who"><a data-act="openCustomer" data-id="${c?c.id:''}">${esc(c?c.name:'Unbekannt')}</a>${r?' · '+esc(racketName(r))+(r.pattern?` <span class="hint">${esc(r.pattern)}</span>`:''):(o.racketNote?' · '+esc(o.racketNote):'')}</div>`:(r?`<div class="o-who">${esc(racketName(r))}</div>`:(o.racketNote?`<div class="o-who">${esc(o.racketNote)}</div>`:''))}
     <div class="o-spec">${stringTxt(o)} ${tensionTxt(o)?`· <span class="tension num">${tensionTxt(o)}</span>`:''}${o.prestretch&&o.prestretch!=='0%'?` · Vordehnung ${esc(o.prestretch)}`:''}${o.knots?` · ${esc(o.knots)} Knoten`:''}</div>
     ${r&&o.status!=='abgeholt'&&tuningLines(r).length?`<div class="o-meta"><span class="pill st-in_arbeit">Tuning</span> ${tuningLines(r).map(esc).join(' · ')}</div>`:(r&&o.status!=='abgeholt'&&(r.tuning||{}).wanted?`<div class="o-meta"><span class="pill st-in_arbeit">Tuning gewünscht</span></div>`:'')}
@@ -921,7 +934,7 @@ function wizSave(){const v=W.vals;let rdata=null;
   const data={customerId:c.id,racketId:r?r.id:'',main,cross:cross&&cross!==main?cross:'',tMain:v.o_tMain||'',tCross:v.o_tCross||v.o_tMain||'',prestretch:v.o_prestretch,knots:v.o_knots,receivedAt:v.o_receivedAt||today(),dueAt:v.o_dueAt||'',labor:num(v.o_labor),stringPrice:num(v.o_stringPrice),paid:!!v.o_paid,notes:v.o_notes||''};
   const o={id:uid(),no:nextNo(),status:'angenommen',...data,items:[],discount:null,paidAt:data.paid?today():''};if(r&&r.tuning&&r.tuning.wanted)o.tuning=snapTuning(r);S.orders.push(o);
   if(r&&v.o_savepref)r.pref={...r.pref,main:data.main,cross:data.cross,tMain:data.tMain,tCross:data.tCross,prestretch:data.prestretch,knots:data.knots};
-  if(!S.strings.some(s=>s.name.toLowerCase()===main.toLowerCase()))S.strings.push({id:uid(),name:main,gauge:'',type:'Poly',price:data.cross?0:data.stringPrice});
+  if(!isOwnString(main)&&!S.strings.some(s=>s.name.toLowerCase()===main.toLowerCase()))S.strings.push({id:uid(),name:main,gauge:'',type:'Poly',price:data.cross?0:data.stringPrice});
   W=null;closeModal();ui.view='auftraege';ui.filter='aktiv';ui.q='';render();toast(`Auftrag #${o.no} erfasst`)}
 
 /* ---------- Schnellauftrag (unterwegs) ---------- */
@@ -982,7 +995,7 @@ function quickSave(){qRead();if(!Q.cid&&!Q.newMode){toast('Bitte einen Kunden w�
     receivedAt:today(),dueAt:Q.due,labor:num(S.settings.labor),stringPrice:sp==null?0:sp,paid:false,paidAt:'',notes,items:og?[{materialId:og.id,name:og.name,price:num(og.price),qty:1}]:[],discount:null,quick:true};
   if(r&&r.tuning&&r.tuning.wanted)o.tuning=snapTuning(r);
   S.orders.push(o);if(r)r.pref={...r.pref,main:o.main,cross:o.cross,tMain:o.tMain,tCross:o.tCross};
-  if(!S.strings.some(x=>x.name.toLowerCase()===main.toLowerCase()))S.strings.push({id:uid(),name:main,gauge:'',type:'Poly',price:0});
+  if(!isOwnString(main)&&!S.strings.some(x=>x.name.toLowerCase()===main.toLowerCase()))S.strings.push({id:uid(),name:main,gauge:'',type:'Poly',price:0});
   Q=null;closeModal();ui.view='auftraege';ui.filter='aktiv';render();toast(`Schnellauftrag #${o.no} gespeichert`)}
 function quickPanel(c,orders){const qs=orders.filter(o=>o.quick);if(!qs.length)return'';
   const missing=[!c.phone&&!c.email?'Kontaktdaten':'',...new Set(qs.filter(o=>{const r=rack(c,o.racketId);return !r||r.incomplete}).map(()=>'Schläger-Details'))].filter(Boolean);
@@ -1093,7 +1106,7 @@ function orderForm(o,preset={}){
   openModal(`<form data-submit="saveOrder" data-id="${n?'':o.id}" style="display:grid;gap:14px"><div class="sheet-h"><h3>${n?'Neuer Auftrag':'Auftrag #'+o.no}</h3><button type="button" class="btn ghost sm" data-act="close">Schliessen</button></div>
   <div class="grid2"><label class="f"><span>Kunde *</span><select id="o-customer" name="customerId" required data-change="orderCustomer"><option value="">– wählen –</option>${[...S.customers].sort((a,b)=>a.name.localeCompare(b.name,'de')).map(x=>`<option value="${x.id}" ${x.id===o.customerId?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
   <label class="f"><span>Schläger</span><select id="o-racket" name="racketId" data-change="orderRacket">${racketOptions(c,o.racketId)}</select></label></div>
-  ${o.racketNote&&!o.racketId?`<p class="hint" style="margin:-6px 0 0">Notiz vom Schnellauftrag: <b>${esc(o.racketNote)}</b>${n?'':` · <button type="button" class="btn sm" data-act="quickRacket" data-id="${o.customerId}|${o.id}">Schläger erfassen</button>`}</p>`:''}
+  ${o.racketNote&&!o.racketId?`<p class="hint" style="margin:-6px 0 0">${o.web?'Angabe des Kunden':'Notiz vom Schnellauftrag'}: <b>${esc(o.racketNote)}</b>${n?'':` · <button type="button" class="btn sm" data-act="quickRacket" data-id="${o.customerId}|${o.id}">Schläger erfassen</button>`}</p>`:''}
   ${n?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="quickCustomer">+ Neuer Kunde</button></div>`:''}
   ${stringFields(o,'o')}
   <div class="grid2"><label class="f"><span>Eingang</span><input id="o-received" type="date" name="receivedAt" value="${esc(o.receivedAt)}"></label><label class="f"><span>Abholtermin</span><input id="o-due" type="date" name="dueAt" value="${esc(o.dueAt)}"></label>
@@ -1155,10 +1168,74 @@ function materialForm(m){const n=!m;m=m||{name:'',cat:'Overgrip',price:''};
   <datalist id="matcats">${['Overgrip','Griffband','Dämpfer','Ösen/Grommets','Bälle','Zubehör',...new Set(S.materials.map(x=>x.cat).filter(Boolean))].filter((v,i,a)=>a.indexOf(v)===i).map(v=>`<option>${esc(v)}</option>`).join('')}</datalist>
   <div class="sheet-f">${n?'':`<button type="button" class="btn danger left" data-act="delMaterial" data-id="${m.id}">Löschen</button>`}<button type="button" class="btn" data-act="close">Abbrechen</button><button class="btn primary">Speichern</button></div></form>`)}
 
+/* ---------- Online-Aufträge (Kundenseite auftrag/, Datenbank supabase/online-auftraege.sql) ---------- */
+const WEB_ST={neu:['Neu','p-quick'],gesendet:['Wartet auf Bestätigung','st-in_arbeit'],best:['Bestätigt','st-fertig'],abgelehnt:['Abgelehnt','p-open']};
+const WEB_DEF={active:false,week:{0:0,1:4,2:4,3:4,4:4,5:4,6:0},day:{},min:1,mail:'bellafioresportservices@gmail.com',cond:'Mit der Bestätigung erteilst du den Auftrag verbindlich.\nBezahlung per TWINT im Voraus oder bei der Abholung des Schlägers.',off:{},url:'',
+  msg:'Hallo {vorname}, danke für deinen Bespannungsauftrag Nr. {nr} ({anzahl}, {betrag}).\nBitte prüfe und bestätige ihn über diesen Link. Erst danach ist er verbindlich:\n{link}\n{firma}'};
+const webCfg=()=>({...WEB_DEF,...(S.settings.web||{})});
+function webSet(p){S.settings.web=JSON.parse(JSON.stringify({...webCfg(),...p}));render()}
+const webBase=()=>(webCfg().url||new URL('auftrag/',location.href.split(/[?#]/)[0]).href).replace(/#.*$/,'');
+const webLink=o=>webBase()+'#b='+o.tok;
+const webInt=v=>Math.max(0,Math.min(99,Math.round(num(v))));
+const webHeld=o=>(o.st==='neu'||o.st==='gesendet')&&Date.parse(o.holdUntil)>Date.now();
+const webCap=d=>{const w=webCfg();return webInt(w.day[d]??w.week[new Date(d+'T12:00').getDay()]??0)};
+const webUsed=d=>S.orders.filter(o=>o.dueAt===d&&!o.test).length+WEB.filter(o=>o.hol===d&&webHeld(o)).reduce((a,o)=>a+o.r.length,0);
+const webMsg=o=>{const m={vorname:o.vor,name:o.vor+' '+o.nach,nr:o.no,anzahl:o.r.length===1?'1 Schläger':o.r.length+' Schläger',betrag:money(o.total),link:webLink(o),firma:S.settings.name||''};
+  let t=webCfg().msg.replace(/\{(\w+)\}/g,(x,k)=>k in m?m[k]:x).trim();return t.includes(webLink(o))?t:t+'\n'+webLink(o)};
+function webBadge(){const n=WEB.filter(o=>o.st==='neu').length,e=$('#web-n');if(e){e.textContent=n;e.hidden=!n}}
+function webCard(o){const [l,c]=WEB_ST[o.st]||[o.st,''],open=o.st==='neu'||o.st==='gesendet';
+  return `<article class="order"><div class="o-top"><span class="o-no num">Online ${esc(o.no)}</span><span class="pill ${c}">${l}</span>${open&&!webHeld(o)?'<span class="pill p-open">Reservation abgelaufen</span>':''}<span class="sp"></span><span class="o-price num">${money(o.total)}</span></div>
+  <div class="o-who">${esc(o.vor+' '+o.nach)} · <span class="num">${esc(o.tel)}</span></div>
+  ${o.r.map((r,i)=>`<div class="o-spec">${o.r.length>1?`<b>${i+1}.</b> `:''}${r.model?esc(r.model)+' · ':''}${stringTxt(r)} · <span class="tension num">${esc(tensionTxt(r))}</span>${r.items.length?' · '+r.items.map(x=>esc(x.name)).join(', '):''}</div>`).join('')}
+  <div class="o-meta">Bringt ${fmtDs(o.bring)} · Holt ${fmtDs(o.hol)} · ${o.pay==='twint'?'TWINT im Voraus':'Zahlt bei Abholung'}${o.note?' · '+esc(o.note):''}</div>
+  <div class="o-actions">${open?`<button class="btn sm ${o.st==='neu'?'primary':''}" data-act="webMsg" data-id="${esc(o.id)}">${o.st==='neu'?'WhatsApp senden':'Nochmals senden'}</button>`:''}${o.st==='best'?'<button class="btn sm" data-act="go" data-id="auftraege">Zu den Aufträgen</button>':''}<button class="btn sm ghost" data-act="webDel" data-id="${esc(o.id)}">Löschen</button></div></article>`}
+const vWeb={
+eingang(){const g=[['Zu erledigen',o=>o.st==='neu'],['Wartet auf den Kunden',o=>o.st==='gesendet'],['Abgeschlossen',o=>o.st==='best'||o.st==='abgelehnt']];
+  return WEB.length?g.map(([t,f])=>{const l=WEB.filter(f).sort((a,b)=>b.no-a.no);return l.length?`<h3>${t}</h3><div class="list">${l.map(webCard).join('')}</div>`:''}).join(''):'<div class="empty">Noch keine Online-Aufträge.</div>'},
+plaetze(){const w=webCfg(),t=today(),ym=ui.webM&&ui.webM>=t.slice(0,7)?ui.webM:t.slice(0,7),[y,m]=ym.split('-').map(Number),n=new Date(y,m,0).getDate(),off=(new Date(y,m-1,1).getDay()+6)%7,s=ui.webD;let h='';
+  for(let i=1;i<=n;i++){const d=ym+'-'+pad(i),c=webCap(d),u=webUsed(d);h+=`<button data-act="webDay" data-id="${d}" ${i===1?`style="grid-column:${off+1}"`:''} class="${d===s?'sel':c?'':'zu'} ${d in w.day?'own':''}" ${d<t?'disabled':''} aria-label="${fmtDs(d)}, ${u} von ${c} belegt">${i}<small>${c?Math.max(0,c-u)+' frei':'zu'}</small></button>`}
+  return `<div class="panel"><p class="hint" style="margin:0">Tippe auf einen Tag und lege fest, wie viele Schläger du auf diesen Tag fertig machst. Alle Aufträge mit diesem Abholtermin zählen mit, auch die selbst erfassten.</p>
+  <div class="bar"><button class="btn" data-act="webMon" data-id="-1" aria-label="Vorheriger Monat" ${ym<=t.slice(0,7)?'disabled':''}>‹</button><h3>${MONTHS[m-1]} ${y}</h3><button class="btn" data-act="webMon" data-id="1" aria-label="Nächster Monat">›</button></div>
+  <div class="wcal">${[1,2,3,4,5,6,0].map(i=>`<span>${WD[i]}</span>`).join('')}${h}</div>
+  ${s?`<div class="bar"><div><h3>${fmtDs(s)}</h3><span class="hint">${webUsed(s)} belegt, ${Math.max(0,webCap(s)-webUsed(s))} frei</span></div><div class="wstep"><button class="btn" data-act="webCapAdd" data-id="-1" aria-label="Ein Platz weniger">−</button><b id="web-cap" class="num">${webCap(s)}</b><button class="btn" data-act="webCapAdd" data-id="1" aria-label="Ein Platz mehr">+</button></div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="webClose">Tag schliessen</button>${s in w.day?'<button class="btn sm ghost" data-act="webStd">Zurück zum Wochenplan</button>':''}</div>`:''}</div>
+  <div class="panel"><h3>Wochenplan</h3><p class="hint" style="margin:0">Gilt für alle Tage, die du nicht einzeln angepasst hast. 0 bedeutet geschlossen.</p><div class="wweek">${[1,2,3,4,5,6,0].map(i=>`<label>${WD[i]}<input id="ww-${i}" type="number" min="0" max="99" value="${webInt(w.week[i])}" data-change="webWeek" data-id="${i}"></label>`).join('')}</div></div>
+  <form class="panel" data-submit="webRange"><h3>Zeitraum anpassen</h3><p class="hint" style="margin:0">Zum Beispiel 0 für Ferien.</p><div class="grid2"><label class="f"><span>Von</span><input id="wr-a" name="a" type="date" min="${t}" required></label><label class="f"><span>Bis</span><input id="wr-b" name="b" type="date" min="${t}" required></label><label class="f"><span>Plätze pro Tag</span><input id="wr-n" name="n" type="number" min="0" max="99" value="0" required></label></div><div><button class="btn primary">Übernehmen</button></div></form>`},
+angebot(){const w=webCfg(),cat=m=>(m.cat||'')+' '+m.name,L=[['Saiten',S.strings],['Overgrips',overgrips()],['Basicgrips (Griffbänder)',S.materials.filter(m=>/griffband|basic/i.test(cat(m))&&!/overgrip/i.test(cat(m)))]];
+  return `<p class="hint">Bezeichnungen und Preise pflegst du unter «Stammdaten». Hier bestimmst du, was Kunden online wählen können. Neue Einträge mit Preis erscheinen automatisch.</p>${L.map(([t,l])=>`<div class="panel"><h3>${t}</h3>${[...l].sort((a,b)=>a.name.localeCompare(b.name,'de')).map(x=>`<label class="witem"><input type="checkbox" id="wo-${esc(x.id)}" data-change="webOff" data-id="${esc(x.id)}" ${num(x.price)>0?(w.off[x.id]?'':'checked'):'disabled'}><span>${esc(x.name)}${x.gauge?`, ${esc(x.gauge)} mm`:''}</span><b class="num">${num(x.price)>0?money(x.price):'ohne Preis'}</b></label>`).join('')||'<p class="hint">Keine Einträge.</p>'}</div>`).join('')}`},
+einst(){const w=webCfg();return `<form class="panel" data-submit="webSettings"><label class="f"><span>Konditionen, die der Kunde bestätigt</span><textarea id="wc-cond" name="cond" style="min-height:110px">${esc(w.cond)}</textarea></label><p class="hint" style="margin:0">Der Arbeitspreis und die Preisregeln stehen automatisch darüber.</p>
+  <div class="grid2"><label class="f"><span>E-Mail für Beratung</span><input id="wc-mail" name="mail" type="email" value="${esc(w.mail)}"></label><label class="f"><span>Tage zwischen Abgabe und Abholung, mindestens</span><input id="wc-min" name="min" type="number" min="0" max="30" value="${webInt(w.min)}"></label></div>
+  <label class="f"><span>WhatsApp-Nachricht</span><textarea id="wc-msg" name="msg" style="min-height:130px">${esc(w.msg)}</textarea></label><p class="hint" style="margin:0">Platzhalter: {vorname}, {name}, {nr}, {anzahl}, {betrag}, {link}, {firma}</p>
+  <label class="f"><span>Adresse der Kundenseite (leer = automatisch)</span><input id="wc-url" name="url" type="url" value="${esc(w.url)}" placeholder="${esc(webBase())}"></label><div><button class="btn primary">Speichern</button></div></form>`}};
+function vOnline(){const w=webCfg(),v=ui.webV||'eingang';
+  return `<div class="bar"><h2>Online-Aufträge</h2><button class="btn ${w.active?'':'primary'}" data-act="webActive">${w.active?'Ausschalten':'Einschalten'}</button></div>
+  <div class="panel"><span><b>${w.active?'Kunden können online Aufträge erfassen.':'Die Kundenseite ist ausgeschaltet.'}</b></span><div class="bar"><span class="hint" style="user-select:all;word-break:break-all">${esc(webBase())}</span><button class="btn sm" data-act="copyTxt" data-id="${esc(webBase())}">Link kopieren</button></div></div>
+  <div class="chips">${[['eingang','Eingang'],['plaetze','Plätze pro Tag'],['angebot','Auswahllisten'],['einst','Konditionen und Texte']].map(([k,l])=>`<button class="chip" data-act="webTab" data-id="${k}" aria-pressed="${v===k}">${l}</button>`).join('')}</div>${vWeb[v]()}`}
+const webDayCap=n=>{const w=webCfg();webSet({day:{...w.day,[ui.webD]:webInt(n)}})};
+function webMarkSent(id){const o=WEB.find(x=>x.id===id);if(!o)return;
+  sb.rpc('web_sent',{p_id:id}).then(({error})=>{if(error){toast('Konnte nicht als gesendet markiert werden. Bitte nochmals versuchen.');return}
+    const x=WEB.find(y=>y.id===id);if(x&&x.st==='neu'){x.st='gesendet';x.holdUntil=new Date(Date.now()+3*864e5).toISOString()}render()})}
+
 /* ---------- Aktionen ---------- */
 let returnToOrder=false;
 const A={
   go(v){ui.view=v;render();scrollTo(0,0)},
+  webTab(v){ui.webV=v;render()},
+  webDay(d){ui.webD=d;render()},
+  webMon(v){const[y,m]=(ui.webM||today().slice(0,7)).split('-').map(Number);ui.webM=iso(new Date(y,m-1+ +v,1)).slice(0,7);render()},
+  webCapAdd(v){webDayCap(webCap(ui.webD)+ +v)},
+  webClose(){webDayCap(0)},
+  webStd(){const day={...webCfg().day};delete day[ui.webD];webSet({day})},
+  async webActive(){if(webCfg().active){webSet({active:false});toast('Kundenseite ausgeschaltet');return}
+    const{error}=await sb.rpc('web_catalog');if(error){toast('Bitte zuerst das Skript «online-auftraege.sql» in Supabase ausführen.');return}
+    webSet({active:true});toast('Kundenseite eingeschaltet')},
+  webMsg(id){const o=WEB.find(x=>x.id===id);if(!o)return;const t=webMsg(o);
+    openModal(`<div class="sheet-h"><h3>Bestätigung an ${esc(o.vor)} senden</h3><button class="btn ghost sm" data-act="close">Schliessen</button></div>
+    <label class="f"><span>Nachricht</span><textarea id="wm" readonly style="min-height:170px">${esc(t)}</textarea></label><p class="hint">WhatsApp öffnet den Chat mit ${esc(o.tel)}. Tippe dort auf Senden. Schicke den Link nur an diese Nummer, denn damit wird sie geprüft.</p>
+    <div class="sheet-f"><button class="btn" data-act="webCopy" data-id="${esc(id)}">Text kopieren</button><a class="btn primary" id="web-wa" data-act="webSent" data-id="${esc(id)}" href="${esc(waLink(o.tel,t))}" target="_blank" rel="noopener">In WhatsApp öffnen</a></div>`)},
+  webSent(id){webMarkSent(id);setTimeout(closeModal,400)},
+  webCopy(id){const t=$('#wm');copy(t.value,t);webMarkSent(id)},
+  webDel(id){const o=WEB.find(x=>x.id===id);if(!o)return;confirmBox(`Online-Auftrag ${esc(o.no)} löschen?${o.st==='best'?' Die bereits angelegten Aufträge im Auftragsbuch bleiben erhalten.':' Der Kunde kann ihn danach nicht mehr bestätigen.'}`,'Löschen',async()=>{
+    const{error}=await sb.from('docs').delete().eq('owner',uidOwner).eq('col','web').eq('id',id);if(error){toast('Löschen nicht möglich. Bitte Verbindung prüfen.');return}WEB=WEB.filter(x=>x.id!==id);render();toast('Online-Auftrag gelöscht')})},
   repPeriod(k){const[a,b]=PERIODS[k][1]();ui.rep.from=a;ui.rep.to=b;ui.rep.excluded.clear();render()},
   repPay(k){ui.rep.pay=k;render()},
   repKind(k){ui.rep.kind=k;render()},
@@ -1266,9 +1343,13 @@ const A={
   backup(){openModal(`<div class="sheet-h"><h3>Sicherung</h3><button class="btn ghost sm" data-act="close">Schliessen</button></div><p class="hint">Diesen Text kopieren und aufbewahren.</p><textarea id="bk" readonly style="min-height:200px;font-family:ui-monospace,monospace;font-size:.8rem">${esc(JSON.stringify(S))}</textarea><div class="sheet-f"><button class="btn primary" data-act="copyBk">Kopieren</button></div>`)},
   copyBk(){const t=$('#bk');copy(t.value,t)},
   restore(){openModal(`<form data-submit="doRestore" style="display:grid;gap:14px"><div class="sheet-h"><h3>Sicherung einspielen</h3><button type="button" class="btn ghost sm" data-act="close">Schliessen</button></div><p class="hint">Sicherungstext einfügen oder Datei wählen. Die aktuellen Daten werden ersetzt.</p><textarea id="rs" name="data" style="min-height:160px;font-family:ui-monospace,monospace;font-size:.8rem"></textarea><input id="rsf" type="file" accept=".json,.txt,application/json,text/plain" data-change="restoreFile"><div class="sheet-f"><button type="button" class="btn" data-act="close">Abbrechen</button><button class="btn primary">Einspielen</button></div></form>`)},
-  wipe(){confirmBox('Wirklich alle Kunden, Aufträge und Saiten löschen? Das kann nicht rückgängig gemacht werden.','Alles löschen',()=>{S=blank();render();toast('Alle Daten gelöscht')})}
+  wipe(){confirmBox('Wirklich alle Kunden, Aufträge und Saiten löschen? Das kann nicht rückgängig gemacht werden.','Alles löschen',()=>{S=blank();WEB=[];sb.from('docs').delete().eq('owner',uidOwner).eq('col','web').then(()=>{});render();toast('Alle Daten gelöscht')})}
 };
 const SUBMIT={
+  webRange(f){const d=fd(f),day={...webCfg().day},n=webInt(d.n);if(!d.a||!d.b||d.b<d.a||addDays(d.a,366)<d.b){toast('Bitte einen gültigen Zeitraum bis höchstens ein Jahr wählen');return}
+    for(let x=d.a;x<=d.b;x=addDays(x,1))day[x]=n;Object.keys(day).forEach(x=>{if(x<today())delete day[x]});ui.webM=d.a.slice(0,7);webSet({day});toast('Zeitraum übernommen')},
+  webSettings(f){const d=fd(f);if(d.url&&!/^https:\/\//.test(d.url)){toast('Die Adresse muss mit https:// beginnen');return}
+    webSet({cond:d.cond,mail:d.mail,min:Math.min(30,webInt(d.min)),msg:d.msg||WEB_DEF.msg,url:d.url&&!d.url.endsWith('/')?d.url+'/':d.url});toast('Gespeichert')},
   saveSettings(f){const d=fd(f);Object.assign(S.settings,{name:d.name,address:d.address,labor:num(d.labor),msg:d.msg,twintMsg:d.twintMsg,twintDefault:!!f.querySelector('#s-twintDefault').checked});render();toast('Gespeichert')},
   saveCustomer(f){const d=fd(f),id=f.dataset.id;let c;
     if(id){c=cust(id);Object.assign(c,d)}else{c={id:uid(),...d,rackets:[]};S.customers.push(c)}
@@ -1286,7 +1367,7 @@ const SUBMIT={
     let o;if(id){o=S.orders.find(x=>x.id===id);if(d.status)data.status=d.status;if(data.paid&&!o.paid)data.paidAt=today();Object.assign(o,data)}
     else{o={id:uid(),no:nextNo(),status:'angenommen',...data,items:[],discount:null,paidAt:data.paid?today():''};const rr=rack(cust(o.customerId),o.racketId);if(rr&&rr.tuning&&rr.tuning.wanted)o.tuning=snapTuning(rr);S.orders.push(o)}
     if(d.racketId&&f.querySelector('#o-savepref')?.checked){const r=rack(cust(d.customerId),d.racketId);if(r)r.pref={...r.pref,main:data.main,cross:data.cross,tMain:data.tMain,tCross:data.tCross,prestretch:data.prestretch,knots:data.knots}}
-    if(!S.strings.some(s=>s.name.toLowerCase()===data.main.toLowerCase()))S.strings.push({id:uid(),name:data.main,gauge:'',type:'Poly',price:data.cross?0:data.stringPrice});
+    if(!isOwnString(data.main)&&!S.strings.some(s=>s.name.toLowerCase()===data.main.toLowerCase()))S.strings.push({id:uid(),name:data.main,gauge:'',type:'Poly',price:data.cross?0:data.stringPrice});
     closeModal();render();toast(id?'Auftrag gespeichert':`Auftrag #${o.no} erfasst`)},
   saveModel(f){const d=fd(f),id=f.dataset.id;const v={brand:d.brand,model:d.model,pattern:d.pattern,head:d.head};
     if(S.models.some(m=>m.id!==id&&m.brand.toLowerCase()===v.brand.toLowerCase()&&m.model.toLowerCase()===v.model.toLowerCase())){toast('Dieses Modell gibt es bereits');return}
@@ -1320,6 +1401,8 @@ const SUBMIT={
   doRestore(f){try{const d=JSON.parse(f.querySelector('#rs').value);if(!d||!Array.isArray(d.customers)||!Array.isArray(d.orders))throw 0;S=Object.assign(blank(),d);closeModal();render();toast('Sicherung eingespielt')}catch(e){toast('Das ist keine gültige Sicherung. Bitte den vollständigen Text einfügen.')}}
 };
 const CHANGE={
+  webWeek(el){webSet({week:{...webCfg().week,[el.dataset.id]:webInt(el.value)}})},
+  webOff(el){const off={...webCfg().off};if(el.checked)delete off[el.dataset.id];else off[el.dataset.id]=true;webSet({off})},
   orderCustomer(el){const c=cust(el.value);$('#o-racket').innerHTML=racketOptions(c,'');if(c&&c.rackets.length===1){$('#o-racket').value=c.rackets[0].id;CHANGE.orderRacket($('#o-racket'))}else $('#o-savepref-wrap').hidden=true},
   orderRacket(el){const c=cust($('#o-customer').value),r=rack(c,el.value);$('#o-savepref-wrap').hidden=!r;if(!r)return;const p=r.pref;
     $('#o-main').value=p.main||'';$('#o-cross').value=p.cross&&p.cross!==p.main?p.cross:'';$('#o-tMain').value=p.tMain||'';$('#o-tCross').value=p.tCross||'';$('#o-prestretch').value=p.prestretch||'0%';$('#o-knots').value=String(p.knots||'4');priceTouched=false;refreshOrderPrice()},

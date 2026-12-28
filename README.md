@@ -6,6 +6,21 @@ Auftrags- und Kundenverwaltung für den BSS-Besaitungsservice.
 - Daten liegen in einer eigenen Supabase-Datenbank, Zugriff nur mit Login.
 - Dieses Repository enthält nur den Programmcode und die Stammdaten-Vorlage (`seed.json`), keine Kundendaten.
 
+## Online-Aufträge
+
+Kunden erfassen Bespannungsaufträge selbst auf der Seite im Ordner `auftrag/`.
+
+1. Der Kunde erfasst Kontakt, Schläger, Saiten und Termin. Preise und freie Plätze kommen live aus den Stammdaten.
+2. Im Auftragsbuch erscheint der Auftrag unter «Online». «WhatsApp senden» öffnet die Nachricht mit dem persönlichen Link.
+3. Der Kunde bestätigt über den Link. Erst dann entstehen Kunde und Aufträge im Auftragsbuch.
+
+Einrichten: `supabase/online-auftraege.sql` einmal im Supabase SQL Editor ausführen,
+danach im Auftragsbuch unter «Online» die Plätze festlegen und auf «Einschalten» tippen.
+
+Sicherheit: Die Kundenseite hat keinen Zugriff auf die Tabelle `docs`, sondern nur auf vier
+geprüfte Datenbankfunktionen. Preise, Plätze und Eingaben prüft immer die Datenbank.
+In Supabase muss die öffentliche Registrierung ausgeschaltet sein (Authentication, «Allow new users to sign up»).
+
 ## Automatische Testaufträge
 
 `supabase/testauftrag.sql` legt in Supabase alle 5 Tage einen unbezahlten Testauftrag
@@ -31,6 +46,8 @@ oder verändert.
 | `tests/handy.test.mjs` | Handy-Ansicht: Menü verdeckt keine Knöpfe (mit simulierter iPhone-Statusleiste) |
 | `tests/testauftraege.test.mjs` | Automatische Testaufträge: Anzeige, kein Einfluss auf Umsatz, Reports und Kassabuch |
 | `tests/twint.test.mjs` | TWINT-Betragsanfrage beim «Kunde informieren» |
+| `tests/online-datenbank.test.mjs` | Online-Aufträge: SQL-Skript in einer echten PostgreSQL-Datenbank, Preise, Plätze, Zugriffsschutz |
+| `tests/online-seite.test.mjs` | Online-Aufträge: Kundenseite von der Erfassung bis zur Bestätigung und Bereich «Online» |
 | `tests/sync.test.mjs` | Anmeldung, Laden und Speichern, Verbindungsfehler, Änderungen von einem anderen Gerät |
 
 Die Tests laufen bei jeder Änderung automatisch auf GitHub (Reiter «Actions»).
