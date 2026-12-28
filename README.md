@@ -14,6 +14,10 @@ Kunden erfassen Bespannungsaufträge selbst auf der Seite im Ordner `auftrag/`.
 2. Im Auftragsbuch erscheint der Auftrag unter «Online». «WhatsApp senden» öffnet die Nachricht mit dem persönlichen Link.
 3. Der Kunde bestätigt über den Link. Erst dann entstehen Kunde und Aufträge im Auftragsbuch.
 
+Die Kundenseite läuft unter https://tennisandmore.ch aus dem eigenen Projekt `tennisandmore`, einer Kopie
+dieses Ordners. Änderungen immer zuerst hier machen und testen, danach dorthin kopieren.
+Die Adresse für die WhatsApp-Links steht im Auftragsbuch unter «Online», «Konditionen und Texte».
+
 Einrichten: `supabase/online-auftraege.sql` einmal im Supabase SQL Editor ausführen,
 danach im Auftragsbuch unter «Online» die Plätze festlegen und auf «Einschalten» tippen.
 
