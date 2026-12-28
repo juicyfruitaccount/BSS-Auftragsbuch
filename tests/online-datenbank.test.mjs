@@ -1,0 +1,162 @@
+/*
+ * Online-Aufträge: Das echte SQL-Skript läuft hier in einer eingebauten
+ * PostgreSQL-Datenbank (PGlite). Geprüft werden Preise, Plätze, Bestätigung
+ * und vor allem, dass Besucher keine fremden Daten sehen können.
+ */
+import { test, before, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+
+const SQL = await readFile(new URL('../supabase/online-auftraege.sql', import.meta.url), 'utf8');
+const ME = '11111111-1111-1111-1111-111111111111', OTHER = '22222222-2222-2222-2222-222222222222';
+let db, D;
+const add = n => { const d = new Date(D + 'T12:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const q = async (s, p) => (await db.query(s, p)).rows;
+const as = async (role, uid, fn) => {
+  await db.exec(`set role ${role}; select set_config('test.uid','${uid || ''}',false);`);
+  try { return await fn(); } finally { await db.exec(`reset role; select set_config('test.uid','',false);`); }
+};
+const anon = (s, p) => as('anon', '', () => q(s, p));
+const call = async (fn, ...a) => (await anon(`select ${fn}(${a.map((_, i) => '$' + (i + 1)).join(',')}) v`, a))[0].v;
+const doc = async (col, id) => (await q('select data from docs where owner=$1 and col=$2 and id=$3', [ME, col, id]))[0]?.data;
+const docs = async col => (await q('select data from docs where owner=$1 and col=$2 order by data->>\'no\'', [ME, col])).map(r => r.data);
+const put = (col, id, data, owner = ME) => q('insert into docs values($1,$2,$3,$4,now()) on conflict(owner,col,id) do update set data=excluded.data', [owner, col, id, data]);
+
+const WEB = () => ({ active: true, week: { 0: 4, 1: 4, 2: 4, 3: 4, 4: 4, 5: 4, 6: 4 }, day: {}, min: 1, mail: 'x@example.ch', cond: 'Text', off: {} });
+const settings = web => put('meta', 'app', { settings: { name: 'BSS Test', address: 'Teststrasse 1', labor: 25, web }, nextNo: 7 });
+const R = (o = {}) => ({ model: 'Wilson Blade 98 v9', main: 's1', kgM: '23.5', same: true, svc: [], ...o });
+const P = (o = {}) => ({ vor: 'Anna', nach: 'Muster', tel: '079 555 01 23', pay: 'twint', note: '', bring: add(1), hol: add(3), r: [R()], ...o });
+const tokOf = async no => (await q(`select data->>'tok' t from docs where col='web' and (data->>'no')::int=$1`, [no]))[0].t;
+
+before(async () => {
+  db = new PGlite();
+  await db.exec(`create role anon; create role authenticated; create schema auth;
+    create table auth.users(id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid',true),'')::uuid $$;
+    grant usage on schema auth to anon, authenticated;
+    create table public.docs(owner uuid not null, col text not null, id text not null, data jsonb not null, updated_at timestamptz default now(), primary key(owner,col,id));
+    alter table public.docs enable row level security;
+    grant all on public.docs to anon, authenticated;
+    create policy eigene on public.docs for all using (owner = auth.uid()) with check (owner = auth.uid());
+    insert into auth.users values ('${ME}');`);
+  await db.exec(SQL); await db.exec(SQL); // zweimal ausführen darf nichts kaputt machen
+  D = (await q(`select to_char(bss_private.today(),'YYYY-MM-DD') d`))[0].d;
+});
+beforeEach(async () => {
+  await db.exec('delete from docs'); await settings(WEB());
+  await put('strings', 's1', { id: 's1', name: 'Babolat RPM Blast', gauge: '1.25', price: 22 });
+  await put('strings', 's2', { id: 's2', name: 'Luxilon ALU Power', gauge: '1.25', price: 24.1 });
+  await put('strings', 's0', { id: 's0', name: 'Multiful', price: 0 });
+  await put('materials', 'm1', { id: 'm1', name: 'Wilson Pro Overgrip', cat: 'Overgrip', price: 12 });
+  await put('materials', 'm2', { id: 'm2', name: 'Syntec Pro', cat: 'Griffband', price: 16 });
+  await put('materials', 'm3', { id: 'm3', name: 'Dämpfer', cat: 'Dämpfer', price: 3 });
+  await put('models', 'md', { id: 'md', brand: 'Wilson', model: 'Blade 98 v9' });
+});
+
+test('Angebot: nur Artikel mit Preis, keine Kundendaten', async () => {
+  await put('customers', 'c1', { id: 'c1', name: 'Geheim Person', phone: '079 111 22 33', rackets: [] });
+  const c = await call('web_catalog');
+  assert.deepEqual(c.strings.map(s => s.name), ['Babolat RPM Blast', 'Luxilon ALU Power']);
+  assert.deepEqual([c.over.length, c.basic.length, c.models.length, c.labor], [1, 1, 1, 25]);
+  assert.equal(c.days[add(3)], 4);
+  assert.doesNotMatch(JSON.stringify(c), /Geheim|079 111/);
+});
+test('Ausgeschaltet: kein Angebot und keine Aufträge', async () => {
+  await settings({ ...WEB(), active: false });
+  assert.equal((await call('web_catalog')).active, false);
+  await assert.rejects(call('web_submit', P()), /keine Online-Aufträge/);
+});
+test('Ausgeblendete Artikel sind nicht wählbar', async () => {
+  await settings({ ...WEB(), off: { s1: true } });
+  assert.deepEqual((await call('web_catalog')).strings.map(s => s.id), ['s2']);
+  await assert.rejects(call('web_submit', P()), /nicht mehr verfügbar/);
+});
+test('Preise rechnet die Datenbank: Hybrid, eigene Saite, Griffbänder', async () => {
+  const r = await call('web_submit', P({ total: 1, r: [
+    R({ price: 1 }), R({ same: false, cross: 's2', kgC: '22' }), R({ main: 'own', mainOwn: 'Naturdarm', same: false, cross: 's1', kgC: '22' }),
+    R({ main: 'own', svc: [{ k: 'over', v: 'm1' }, { k: 'basic', v: 'm2' }] })] }));
+  const w = (await docs('web'))[0];
+  assert.deepEqual(w.r.map(x => x.price), [47, 48.05, 36, 53]);
+  assert.equal(r.total, 184.05); assert.equal(w.r[2].main, 'Eigene Saite (Naturdarm)');
+  assert.deepEqual(Object.keys(r).sort(), ['no', 'total'], 'der geheime Link darf nicht zurückkommen');
+});
+test('Ungültige Angaben werden abgelehnt', async () => {
+  for (const [o, re] of [[{ vor: ' ' }, /Vorname/], [{ tel: '056 123 45 67' }, /Handy/], [{ tel: '12' }, /Handy/], [{ pay: 'x' }, /Bezahlung/], [{ r: [] }, /Schläger/], [{ r: 'x' }, /Schläger/],
+    [{ r: [R({ kgM: '5' })] }, /Härte/], [{ r: [R({ kgM: 'NaN' })] }, /Härte/], [{ r: [R({ main: 's0' })] }, /verfügbar/], [{ r: [R({ main: 'c1' })] }, /verfügbar/], [{ r: [R({ svc: [{ k: 'over', v: 'm3' }] })] }, /Griffband/],
+    [{ r: [R({ svc: [{ v: 'm1' }] })] }, /Dienstleistung/], [{ website: 'spam' }, /ungültig/], [{ bring: add(-1) }, /Abgabetag/], [{ hol: add(1) }, /Abgabetag/], [{ hol: add(500) }, /Abgabetag/], [{ hol: '2027-02-31' }, /Abgabetag/], [{ note: 'x'.repeat(30000) }, /ungültig/]])
+    await assert.rejects(call('web_submit', P(o)), re, JSON.stringify(o).slice(0, 80));
+  assert.equal((await docs('web')).length, 0);
+});
+test('Plätze: Auftragsbuch und Reservationen zählen, voll ist voll', async () => {
+  await put('orders', 'o1', { id: 'o1', no: 1, dueAt: add(3) });
+  await put('orders', 'o2', { id: 'o2', no: 2, dueAt: add(3), test: true });
+  await call('web_submit', P({ r: [R(), R()] }));
+  assert.equal((await call('web_catalog')).days[add(3)], 1);
+  await assert.rejects(call('web_submit', P({ r: [R(), R()] })), /freie Plätze/);
+  await call('web_submit', P());
+  assert.equal((await call('web_catalog')).days[add(3)], 0);
+});
+test('Einzelner Tag hat Vorrang, geschlossene Tage fehlen', async () => {
+  await settings({ ...WEB(), day: { [add(3)]: 1, [add(4)]: 0 } });
+  const c = await call('web_catalog');
+  assert.equal(c.days[add(3)], 1); assert.equal(add(4) in c.days, false);
+  await assert.rejects(call('web_submit', P({ hol: add(4) })), /freie Plätze/);
+});
+test('Bestätigen legt Kunde und Aufträge an, doppelt tippen ändert nichts', async () => {
+  const { no } = await call('web_submit', P({ note: 'Bitte <b>straff</b>', r: [R({ svc: [{ k: 'over', v: 'm1' }] }), R({ model: 'Völkl V1', same: false, cross: 's2', kgC: '22' })] }));
+  const tok = await tokOf(no), v = await call('web_order', tok);
+  assert.equal(v.vor, 'Anna'); assert.equal(v.tok, undefined); assert.equal(v.id, undefined);
+  await call('web_answer', tok, true); await call('web_answer', tok, true);
+  const o = await docs('orders'), c = await docs('customers');
+  assert.equal(o.length, 2); assert.equal(c.length, 1);
+  assert.deepEqual([c[0].name, c[0].phone, o[0].no, o[1].no], ['Anna Muster', '+41795550123', 7, 8]);
+  assert.deepEqual([o[1].racketNote, o[1].main, o[1].cross, o[1].tMain, o[1].tCross, o[1].status, o[1].dueAt], ['Völkl V1', 'Babolat RPM Blast', 'Luxilon ALU Power', '23.5', '22', 'angenommen', add(3)]);
+  assert.equal(o[0].items[0].price, 12); assert.match(o[0].notes, /TWINT im Voraus/);
+  assert.equal((await doc('meta', 'app')).nextNo, 9); assert.equal((await docs('models')).length, 1);
+  assert.equal((await call('web_catalog')).days[add(3)], 2, 'bestätigte Aufträge dürfen nicht doppelt zählen');
+});
+test('Bestehender Kunde wird erkannt und nicht verändert', async () => {
+  const c = { id: 'c1', name: 'anna muster', phone: '079 555 01 23', notes: 'x', rackets: [{ id: 'r1', brand: 'Wilson', model: 'Blade 98 v9' }] };
+  await put('customers', 'c1', c);
+  const { no } = await call('web_submit', P()); await call('web_answer', await tokOf(no), true);
+  assert.deepEqual(await docs('customers'), [c]);
+  const o = (await docs('orders'))[0]; assert.deepEqual([o.customerId, o.racketId, o.racketNote], ['c1', 'r1', '']);
+});
+test('Ablehnen gibt die Plätze frei und lässt sich nicht mehr bestätigen', async () => {
+  const { no } = await call('web_submit', P()), tok = await tokOf(no);
+  assert.equal((await call('web_answer', tok, false)).st, 'abgelehnt');
+  assert.equal((await call('web_catalog')).days[add(3)], 4);
+  await assert.rejects(call('web_answer', tok, true), /bereits abgelehnt/); assert.equal((await docs('orders')).length, 0);
+});
+test('Abgelaufene Reservation: nur bestätigen, wenn noch Platz ist', async () => {
+  const { no } = await call('web_submit', P()), tok = await tokOf(no);
+  await db.exec(`update docs set data=jsonb_set(data,'{holdUntil}',to_jsonb(now()-interval '1 hour')) where col='web'`);
+  await settings({ ...WEB(), day: { [add(3)]: 0 } });
+  await assert.rejects(call('web_answer', tok, true), /ausgebucht/);
+  await settings(WEB()); assert.equal((await call('web_answer', tok, true)).st, 'best');
+});
+test('Falsche oder geratene Links liefern nichts', async () => {
+  await call('web_submit', P());
+  for (const t of ['', 'x', '0'.repeat(32), "' or 1=1 --", null]) { assert.equal(await call('web_order', t), null); await assert.rejects(call('web_answer', t, true), /ungültig/); }
+});
+test('Massenaufträge werden gebremst', async () => {
+  await settings({ ...WEB(), week: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(i => [i, 99])) });
+  for (let i = 0; i < 3; i++) await call('web_submit', P());
+  await assert.rejects(call('web_submit', P()), /mehrere Aufträge unbestätigt/);
+  for (let i = 0; i < 17; i++) await call('web_submit', P({ tel: '07955502' + String(i).padStart(2, '0') }));
+  await assert.rejects(call('web_submit', P({ tel: '0795559999' })), /sehr viele Aufträge/);
+});
+test('Zugriffsschutz: Besucher und fremde Logins kommen nicht an Daten', async () => {
+  const { no } = await call('web_submit', P()), id = (await docs('web'))[0].id;
+  assert.equal((await anon('select * from docs')).length, 0);
+  await assert.rejects(anon(`insert into docs values('${ME}','orders','x','{}',now())`), /row-level security/);
+  for (const s of ['select * from bss_private.web_owner', 'select bss_private.meta()', 'select bss_private.used(current_date)', `select web_sent('${id}')`]) await assert.rejects(anon(s), /permission denied/, s);
+  assert.equal((await as('authenticated', OTHER, () => q('select * from docs'))).length, 0);
+  await assert.rejects(as('authenticated', OTHER, () => q('select web_sent($1)', [id])), /Nicht erlaubt/);
+  await as('authenticated', ME, () => q('select web_sent($1)', [id])); assert.equal((await doc('web', id)).st, 'gesendet'); assert.ok(no);
+});
+test('Skript stoppt, wenn docs öffentlich lesbar ist', async () => {
+  await db.exec('create policy offen on docs for select using (true)');
+  await assert.rejects(db.exec(SQL), /STOPP/); await db.exec('rollback; drop policy offen on docs');
+});

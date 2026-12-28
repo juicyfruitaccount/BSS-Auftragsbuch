@@ -1,0 +1,114 @@
+/*
+ * Online-Aufträge von Anfang bis Schluss: Die Kundenseite läuft im echten
+ * Browser gegen das echte SQL-Skript (PGlite), danach wird der Bereich
+ * «Online» im Auftragsbuch geprüft.
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { PGlite } from '@electric-sql/pglite';
+import { useBrowser, openApp, dbRows, order, customer } from './helpers.mjs';
+
+useBrowser();
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ME = '11111111-1111-1111-1111-111111111111';
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2' };
+let db, browser;
+before(async () => {
+  browser = await chromium.launch(); db = new PGlite();
+  await db.exec(`create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$; insert into auth.users values('${ME}');
+    create table public.docs(owner uuid,col text,id text,data jsonb,updated_at timestamptz,primary key(owner,col,id)); alter table public.docs enable row level security;`);
+  await db.exec(await readFile(path.join(ROOT, 'supabase/online-auftraege.sql'), 'utf8'));
+  const web = { active: true, week: { 0: 4, 1: 4, 2: 4, 3: 4, 4: 4, 5: 4, 6: 4 }, day: {}, min: 1, mail: 'info@example.ch', cond: 'Bezahlung per TWINT.', off: {} };
+  for (const r of [...dbRows({ settings: { web } }), { col: 'materials', id: 'm9', data: { id: 'm9', name: 'Griff', cat: 'Griffband', price: 16 } }, { col: 'strings', id: 'sx', data: { id: 'sx', name: '<img src=x onerror=boom()>', price: 30 } }])
+    await db.query('insert into docs values($1,$2,$3,$4,now())', [ME, r.col, r.id, r.data]);
+});
+after(() => browser.close());
+
+async function site(hash = '', viewport = { width: 375, height: 800 }) {
+  const ctx = await browser.newContext({ viewport, locale: 'de-CH', timezoneId: 'Europe/Zurich' }), page = await ctx.newPage(), problems = [];
+  page.on('pageerror', e => problems.push(String(e))); page.on('console', m => { if (/Content Security|Refused/.test(m.text())) problems.push(m.text()); });
+  await page.route('**/*', async route => {
+    const rq = route.request(), u = new URL(rq.url());
+    if (u.pathname.startsWith('/rest/v1/rpc/')) {
+      const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+      if (rq.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
+      const b = JSON.parse(rq.postData() || '{}'), k = Object.keys(b), fn = u.pathname.split('/').pop();
+      try { await db.exec('set role anon'); const r = await db.query(`select public.${fn}(${k.map((x, i) => `${x} => $${i + 1}`).join(',')}) v`, Object.values(b)); return route.fulfill({ status: 200, headers: h, json: r.rows[0].v }); }
+      catch (e) { return route.fulfill({ status: 400, headers: h, json: { message: e.message } }); } finally { await db.exec('reset role'); }
+    }
+    if (u.origin !== 'https://bss.test') { problems.push('Fremde Adresse: ' + u.href); return route.abort(); }
+    const f = u.pathname.endsWith('/') ? u.pathname + 'index.html' : u.pathname;
+    return route.fulfill({ status: 200, contentType: TYPES[path.extname(f)], body: await readFile(path.join(ROOT, f)) });
+  });
+  await page.goto('https://bss.test/auftrag/' + hash); await page.waitForSelector('h2');
+  return { page, problems, next: () => page.click('[data-a=next]'), close: async () => { assert.deepEqual(problems, []); await ctx.close(); } };
+}
+const row = async col => (await db.query('select data from docs where col=$1 order by data->>\'no\'', [col])).rows.map(r => r.data);
+const wide = p => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+test('Kunde erfasst zwei Schläger, bestätigt über den Link, Auftrag steht im Auftragsbuch', async () => {
+  const a = await site(), p = a.page;
+  await a.next(); assert.equal(await p.locator('.e').count(), 3);
+  await p.fill('#i-d-vor', 'Anna'); await p.fill('#i-d-nach', '<b>Test</b>'); await p.fill('#i-d-tel', '079 555 01 23'); assert.ok(await wide(p)); await a.next();
+  await p.selectOption('#i-d-r-0-model', 'Wilson Blade 98 v9'); await p.selectOption('#i-d-r-0-main', 's1'); await p.fill('#i-d-r-0-kgM', '23,5'); await p.check('#i-d-r-0-same');
+  assert.deepEqual(await p.locator('.eq input').evaluateAll(x => x.map(i => i.value)), ['gleich wie längs', 'gleich wie längs']);
+  await p.click('[data-a=addsvc][data-v=over]'); await p.selectOption('#i-d-r-0-svc-0-v', 'm1');
+  await p.click('[data-a=dupr]'); await p.selectOption('#i-d-r-1-main', 'own'); await p.fill('#i-d-r-1-mainOwn', 'Naturdarm'); assert.ok(await wide(p));
+  assert.match(await p.innerText('.tot'), /96\.00/); await a.next();                     // 25+22+12 + 25+0+12
+  await p.locator('.cal button:enabled').first().click();
+  if (!await p.locator('.cal button.n:enabled').count()) await p.click('[data-a=mon][data-v="1"]');
+  assert.match(await p.locator('.cal button.n:enabled').first().innerText(), /4 frei/);
+  await p.locator('.cal button.n:enabled').first().click(); assert.ok(await wide(p)); await a.next();
+  await p.click('[data-a=send]'); assert.match(await p.innerText('.e'), /Bezahlung/);
+  await p.selectOption('#i-d-pay', 'twint'); await p.click('[data-a=send]'); await p.waitForSelector('text=Jetzt fehlt nur noch');
+  await a.close();
+
+  const w = (await row('web'))[0]; assert.equal(w.total, 96);
+  const b = await site('#b=' + w.tok), q = b.page;
+  assert.match(await q.innerText('main'), /<b>Test<\/b>/, 'Eingaben erscheinen als Text'); assert.match(await q.innerText('main'), /CHF 96\.00/);
+  await q.click('[data-a=yes]'); assert.match(await q.innerText('.e'), /Konditionen/); assert.ok(await wide(q));
+  await q.check('#agree'); await q.click('[data-a=yes]'); await q.waitForSelector('text=ist bestätigt'); assert.match(await q.innerText('main'), /Teststrasse 1/);
+  await b.close();
+  const o = await row('orders'); assert.equal(o.length, 2); assert.equal(o[1].main, 'Eigene Saite (Naturdarm)');
+});
+test('Falscher Link und ausgeschaltete Seite zeigen eine klare Meldung', async () => {
+  const a = await site('#b=' + '0'.repeat(32)); assert.match(await a.page.innerText('main'), /gibt es nicht mehr/); await a.close();
+  await db.exec(`update docs set data=jsonb_set(data,'{settings,web,active}','false') where col='meta'`);
+  const b = await site(); assert.match(await b.page.innerText('main'), /keine Aufträge/); await b.close();
+});
+
+const web = (o = {}) => ({ id: 'w1', no: 1001, tok: 'a'.repeat(32), st: 'neu', holdUntil: '2026-11-10T10:00:00Z', vor: 'Anna', nach: 'Muster', tel: '+41795550123', note: '', pay: 'twint', bring: '2026-11-09', hol: '2026-11-11', total: 47,
+  r: [{ model: 'Völkl V1', main: 'Babolat RPM Blast', cross: '', tMain: '23.5', tCross: '23.5', labor: 25, stringPrice: 22, items: [], price: 47 }], ...o });
+test('Auftragsbuch: Eingang, WhatsApp-Link, Löschen', async () => {
+  const app = await openApp({ rows: [...dbRows(), { col: 'web', id: 'w1', data: web() }] });
+  assert.equal(await app.page.innerText('#web-n'), '1'); await app.act('go', 'online');
+  assert.match(await app.mainText(), /Anna Muster[\s\S]*Völkl V1/);
+  await app.act('webMsg', 'w1'); const href = new URL(await app.page.getAttribute('#web-wa', 'href'));
+  assert.equal(href.pathname, '/41795550123'); assert.match(href.searchParams.get('text'), new RegExp('https://bss.test/auftrag/#b=' + 'a'.repeat(32)));
+  await app.act('webCopy', 'w1'); await app.page.waitForFunction(() => WEB[0].st === 'gesendet'); assert.equal(await app.page.isVisible('#web-n'), false);
+  assert.equal((await app.writes()).filter(x => x.col === 'web').length, 0, 'App schreibt Online-Aufträge nie selbst');
+  await app.act('close'); await app.act('webDel', 'w1'); await app.act('confirmYes'); await app.page.waitForFunction(() => !WEB.length);
+  assert.equal((await app.db()).filter(x => x.col === 'web').length, 0); await app.close();
+});
+test('Auftragsbuch: Plätze pro Tag, Wochenplan, Ferien, Auswahllisten', async () => {
+  const app = await openApp({ rows: [...dbRows({ customers: [customer()], orders: [order({ dueAt: '2026-11-11' })] }), { col: 'web', id: 'w1', data: web() }], viewport: { width: 375, height: 800 } });
+  await app.act('go', 'online'); await app.act('webTab', 'plaetze'); await app.act('webDay', '2026-11-11');
+  assert.match(await app.mainText(), /2 belegt, 2 frei/); await app.act('webCapAdd', '1'); assert.equal(await app.page.innerText('#web-cap'), '5');
+  await app.act('webStd'); assert.equal(await app.page.innerText('#web-cap'), '4');
+  await app.page.fill('#ww-6', '2'); await app.page.locator('#ww-6').blur(); assert.equal(await app.ev(() => webCap('2026-11-14')), 2);
+  await app.page.fill('#wr-a', '2026-12-24'); await app.page.fill('#wr-b', '2027-01-03'); await app.page.click('[data-submit=webRange] button'); assert.equal(await app.ev(() => webCap('2026-12-29')), 0);
+  assert.ok(await app.ev(() => document.documentElement.scrollWidth <= innerWidth));
+  await app.act('webTab', 'angebot'); await app.page.uncheck('#wo-s1'); await app.act('webActive'); await app.saved();
+  const m = (await app.db()).find(x => x.col === 'meta').data.settings; assert.equal(m.web.active, true); assert.deepEqual(m.web.off, { s1: true }); assert.equal(m.labor, 25);
+  await app.act('go', 'einstellungen'); await app.page.click('[data-submit=saveSettings] button.primary'); assert.equal(await app.ev(() => webCfg().active), true); await app.close();
+});
+test('Eigene Saite eines Online-Auftrags landet nicht in den Stammdaten', async () => {
+  const app = await openApp({ rows: dbRows({ customers: [customer()], orders: [order({ racketId: '', racketNote: 'Völkl V1', main: 'Eigene Saite (Naturdarm)', stringPrice: 0, web: 1001, webPay: 'twint' })] }) });
+  assert.match(await app.mainText(), /Online[\s\S]*TWINT im Voraus[\s\S]*Völkl V1/);
+  await app.act('editOrder', 'o1'); await app.page.click('[data-submit=saveOrder] button.primary'); assert.equal(await app.ev(() => S.strings.length), 3); await app.close();
+});
