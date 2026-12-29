@@ -1208,7 +1208,10 @@ einst(){const w=webCfg();return `<form class="panel" data-submit="webSettings"><
   <label class="f"><span>WhatsApp-Nachricht</span><textarea id="wc-msg" name="msg" style="min-height:130px">${esc(w.msg)}</textarea></label><p class="hint" style="margin:0">Platzhalter: {vorname}, {name}, {nr}, {anzahl}, {betrag}, {link}, {firma}</p>
   <label class="f"><span>Adresse der Kundenseite (leer = automatisch)</span><input id="wc-url" name="url" type="url" value="${esc(w.url)}" placeholder="${esc(webBase())}"></label><div><button class="btn primary">Speichern</button></div></form>`}};
 /* Texte der öffentlichen Seiten. Entwürfe bleiben in ui.webT, damit ein eingehender Auftrag nichts Getipptes löscht. */
-const webTxt=()=>{const t=webCfg().texts||{};return{intro:t.intro||'',about:t.about||'',s:t.s||{}}};
+const webTxt=()=>{const t=webCfg().texts||{};return{intro:t.intro||'',about:t.about||'',s:t.s||{},t:t.t||{}}};
+const WEB_PAGES={auftrag:['Auftrag erfassen','Bespannungsauftrag erfassen','Drei kurze Schritte, danach bestätigst du den Auftrag auf deinem Handy.'],saiten:['Saiten','Saiten','Diese Saiten kannst du bei mir auswählen.'],ueber:['Über tennisandmore.ch','Über tennisandmore.ch','']};
+const WEB_PF=[['m','Name im Menü',30],['h','Titel',80],['s','Untertitel (freiwillig)',200]];
+const webHead=(k,t,d)=>`<div class="grid2">${WEB_PF.map(([f,l,n],i)=>{const id=`t_${k}_${f}`,v=d[id]??(t.t[k]||{})[f]??WEB_PAGES[k][i];return `<label class="f"><span>${l}</span><input id="wt-${id}" data-input="webText" data-id="${id}" maxlength="${n}" value="${esc(v)}"></label>`}).join('')}</div>`;
 const webStrs=()=>S.strings.filter(x=>num(x.price)>0).sort((a,b)=>a.name.localeCompare(b.name,'de'));
 /* Einfache Formatierung: **fett**, *kursiv*, «## Titel», «- Aufzählung». Zuerst wird alles unschädlich gemacht, dann formatiert. */
 function webMd(t){const inl=x=>esc(x).replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g,'<strong>$1</strong>').replace(/\*(?=[^\s*])([^*]*?)(?<=[^\s*])\*/g,'<em>$1</em>');let h='',p=[],l=[];
@@ -1218,8 +1221,9 @@ const webBar=id=>`<div class="wbar" role="group" aria-label="Formatierung">${[['
 const webPrev=v=>v.trim()?`<span class="hint">Vorschau</span>${webMd(v)}`:'';
 vWeb.seiten=()=>{const t=webTxt(),d=ui.webT||{},f=(id,l,v,max,ph,h)=>`<div class="wtxt"><label class="hint" for="wt-${esc(id)}"><b>${l}</b></label>${webBar(id)}<textarea id="wt-${esc(id)}" data-input="webText" data-id="${esc(id)}" maxlength="${max}" placeholder="${esc(ph)}" style="min-height:${h}px">${esc(d[id]??v)}</textarea><div class="wprev" id="wp-${esc(id)}">${webPrev(d[id]??v)}</div></div>`;
   return `<form data-submit="webTexts" style="display:grid;gap:16px"><p class="hint" style="margin:0">Diese Texte erscheinen auf deiner Webseite. Eine leere Zeile beginnt einen neuen Absatz. Zum Formatieren Text markieren und auf einen Knopf tippen. Die Sternchen im Textfeld sind auf der Webseite nicht sichtbar.</p>
-  <div class="panel"><h3>Über tennisandmore.ch</h3>${f('about','Dein Text',t.about,8000,'Wer bin ich? Seit wann bespanne ich Schläger? Womit arbeite ich? Was ist mir wichtig? Warum mache ich das gerne?',240)}<p class="hint" style="margin:0">Solange hier nichts steht, ist die Seite auf der Webseite nicht sichtbar.</p></div>
-  <div class="panel"><h3>Saiten</h3>${f('intro','Einleitung (freiwillig)',t.intro,2000,'z.B. wie du bei der Auswahl hilfst',90)}
+  <div class="panel"><h3>Seite «Auftrag erfassen»</h3>${webHead('auftrag',t,d)}</div>
+  <div class="panel"><h3>Seite «Über»</h3>${webHead('ueber',t,d)}${f('about','Dein Text',t.about,8000,'Wer bin ich? Seit wann bespanne ich Schläger? Womit arbeite ich? Was ist mir wichtig? Warum mache ich das gerne?',240)}<p class="hint" style="margin:0">Solange hier nichts steht, ist die Seite auf der Webseite nicht sichtbar.</p></div>
+  <div class="panel"><h3>Seite «Saiten»</h3>${webHead('saiten',t,d)}${f('intro','Einleitung (freiwillig)',t.intro,2000,'z.B. wie du bei der Auswahl hilfst',90)}
   ${webStrs().map(x=>f('s_'+x.id,esc(x.name)+(x.gauge?`, ${esc(x.gauge)} mm`:'')+(webCfg().off[x.id]?' (online ausgeblendet)':''),t.s[x.id]||'',2000,'Für wen eignet sich diese Saite? Wie spielt sie sich?',90)).join('')||'<p class="hint">Noch keine Saiten mit Preis in den Stammdaten.</p>'}</div>
   <div><button class="btn primary">Speichern</button></div></form>`};
 function vOnline(){const w=webCfg(),v=ui.webV||'eingang';
@@ -1376,7 +1380,8 @@ const SUBMIT={
   webRange(f){const d=fd(f),day={...webCfg().day},n=webInt(d.n);if(!d.a||!d.b||d.b<d.a||addDays(d.a,366)<d.b){toast('Bitte einen gültigen Zeitraum bis höchstens ein Jahr wählen');return}
     for(let x=d.a;x<=d.b;x=addDays(x,1))day[x]=n;Object.keys(day).forEach(x=>{if(x<today())delete day[x]});ui.webM=d.a.slice(0,7);webSet({day});toast('Zeitraum übernommen')},
   webTexts(f){const s={...webTxt().s};webStrs().forEach(x=>{const e=f.querySelector('#wt-s_'+CSS.escape(x.id));if(e){const v=e.value.trim();if(v)s[x.id]=v;else delete s[x.id]}});
-    const texts={intro:f.querySelector('#wt-intro').value.trim(),about:f.querySelector('#wt-about').value.trim(),s};ui.webT=null;webSet({texts});toast('Gespeichert. Die Webseite zeigt die Texte sofort.')},
+    const t={};Object.keys(WEB_PAGES).forEach(k=>{t[k]={};WEB_PF.forEach(([q],i)=>{const v=f.querySelector(`#wt-t_${k}_${q}`).value.trim();if(v!==WEB_PAGES[k][i]&&(v||q==='s'))t[k][q]=v})});
+    const texts={t,intro:f.querySelector('#wt-intro').value.trim(),about:f.querySelector('#wt-about').value.trim(),s};ui.webT=null;webSet({texts});toast('Gespeichert. Die Webseite zeigt die Texte sofort.')},
   webSettings(f){const d=fd(f);if(d.url&&!/^https:\/\//.test(d.url)){toast('Die Adresse muss mit https:// beginnen');return}
     webSet({cond:d.cond,mail:d.mail,min:Math.min(30,webInt(d.min)),msg:d.msg||WEB_DEF.msg,url:d.url&&!d.url.endsWith('/')?d.url+'/':d.url});toast('Gespeichert')},
   saveSettings(f){const d=fd(f);Object.assign(S.settings,{name:d.name,address:d.address,labor:num(d.labor),msg:d.msg,twintMsg:d.twintMsg,twintDefault:!!f.querySelector('#s-twintDefault').checked});render();toast('Gespeichert')},
