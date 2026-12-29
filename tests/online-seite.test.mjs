@@ -7,6 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { PGlite } from '@electric-sql/pglite';
@@ -89,9 +90,14 @@ test('Seiten: ohne Skript keine Tabs, mit Skript Saiten und Über, Eingaben blei
   assert.ok(await p.evaluate(() => { const n = document.querySelector('#nav'); return n.scrollWidth <= n.clientWidth; }), 'alle Tabs passen auf ein schmales Handy');
   await p.click('#nav >> text=Auftrag'); await p.waitForSelector('#i-d-vor'); assert.equal(await p.inputValue('#i-d-vor'), 'Anna'); await a.close();
 });
+test('Versionen in index.html passen zu den Dateien, damit Handys Änderungen sofort laden', async () => {
+  const html = await readFile(path.join(ROOT, 'auftrag/index.html'), 'utf8');
+  for (const f of ['app.js', 'style.css']) { const h = createHash('sha256').update(await readFile(path.join(ROOT, 'auftrag', f))).digest('hex').slice(0, 8); assert.ok(html.includes(`${f}?v=${h}"`), `In auftrag/index.html muss ${f}?v=${h} stehen`); }
+});
 test('Handy: Auswahlfelder bleiben bei einer Auswahl bestehen und öffnen sich nicht nochmals', async () => {
   const a = await site(), p = a.page; await p.fill('#i-d-vor', 'A'); await p.fill('#i-d-nach', 'B'); await p.fill('#i-d-tel', '0795550123'); await a.next();
   await p.click('[data-a=addsvc][data-v=over]'); await a.next(); assert.ok(await p.locator('.e').count() >= 4);
+  assert.equal(await p.locator('label select').count(), 0, 'Auswahlfelder dürfen nicht im Label liegen (iPhone)'); assert.equal(await p.getByLabel('Saite längs').count(), 1);
   for (const [id, v] of [['model', '__other'], ['main', 'own'], ['cross', 's1'], ['svc-0-v', 'm1']]) {
     const el = await p.$('#i-d-r-0-' + id); await p.evaluate(() => { window.refocus = 0; document.activeElement.blur(); document.addEventListener('focusin', () => window.refocus++); });
     await el.evaluate((e, v) => { e.value = v; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); }, v); await p.waitForTimeout(50);

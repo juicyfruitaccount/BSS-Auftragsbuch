@@ -44,7 +44,8 @@ const pid=p=>'i-'+p.replace(/\./g,'-'),get=p=>p.split('.').reduce((o,k)=>o[k],S)
 const inp=(p,l,x='',s='')=>`<label class="f"><span>${l}</span><input id="${pid(p)}" data-b="${p}" value="${E(get(p))}" ${x} ${inv(p)}>${s?`<small>${s}</small>`:''}${er(p)}</label>`;
 const opt=(v,l,c)=>`<option value="${E(v)}" ${v===c?'selected':''}>${E(l)}</option>`;
 const opts=(l,c)=>opt('','Bitte wählen',c)+(l==='strings'?opt('own','Eigene Saite mitbringen',c):'')+C[l].map(x=>opt(x.id,`${sLab(x)} · ${chf(x.price)}`,c)).join('');
-const sel=(p,l,o)=>`<label class="f"><span>${l}</span><select id="${pid(p)}" data-b="${p}" ${inv(p)}>${o}</select>${er(p)}</label>`;
+// Das Auswahlfeld liegt bewusst NICHT im <label>: Auf dem iPhone öffnet sich die Liste sonst nach der Auswahl nochmals.
+const sel=(p,l,o)=>`<div class="f"><label for="${pid(p)}">${l}</label><select id="${pid(p)}" data-b="${p}" ${inv(p)}>${o}</select>${er(p)}</div>`;
 const ro=l=>`<label class="f"><span>${l}</span><input readonly value="${SAME}"></label>`;
 /* Zusatzfeld, das nur bei einer bestimmten Auswahl sichtbar ist. Wird ein- und ausgeblendet statt neu gezeichnet. */
 const when=(p,v,h)=>`<div data-when="${p}" data-is="${v}" ${get(p)===v?'':'hidden'}>${h}</div>`;
@@ -106,16 +107,18 @@ function vForm(){const n=S.step;if(S.done)return `<div class="narrow g"><h2>Dank
   return `<div class="two"><section><div class="steps">${['Kunde','Bespannung','Termin'].map((l,i)=>`<button data-a="step" data-v="${i+1}" class="${i+1===n?'on':i+1<n?'ok':''}" ${i+1===n?'aria-current="step"':''} ${i+1<n&&!busy?'':'disabled'}><b>${i+1}</b>${l}</button>`).join('')}</div><div class="g">${STEP[n]()}</div></section><aside id="side" aria-label="Dein Auftrag">${side()}</aside></div>`}
 const info=(h,t,btn='')=>`<div class="narrow g"><h2>${h}</h2><p>${t}</p>${btn}</div>`;
 let view=()=>'';
-function draw(top){const f=document.activeElement&&document.activeElement.id;$('#m').innerHTML=view();if(top)scrollTo(0,0);else if(f)document.getElementById(f)?.focus({preventScroll:true});if(C&&!T)save()}
-const bad=()=>{draw();$('[aria-invalid=true]')?.focus()},R=()=>S.d.r[S.act];
-const newR=r=>{if(S.d.r.length>=10)return;S.d.r.push(r);S.act=S.d.r.length-1;err={};draw();$('#'+pid(`d.r.${S.act}.model`))?.focus()};
+function draw(top){const f=document.activeElement&&document.activeElement.id;$('#m').innerHTML=view();if(top)scrollTo(0,0);else if(f){const e=document.getElementById(f);if(e&&e.tagName!=='SELECT')e.focus({preventScroll:true})};if(C&&!T)save()}
+// Auf Touch-Geräten kein Auswahlfeld von selbst aktivieren, das würde die Liste öffnen
+const foc=e=>{if(e&&!(e.tagName==='SELECT'&&matchMedia('(pointer:coarse)').matches))e.focus()};
+const bad=()=>{draw();foc($('[aria-invalid=true]'))},R=()=>S.d.r[S.act];
+const newR=r=>{if(S.d.r.length>=10)return;S.d.r.push(r);S.act=S.d.r.length-1;err={};draw();foc($('#'+pid(`d.r.${S.act}.model`)))};
 async function answer(yes){if(busy)return;err={};fail='';if(yes&&!agree){err.agree='Bitte zuerst den Konditionen zustimmen';return draw()}busy=true;draw();
   try{O=await rpc('web_answer',{p_tok:T,p_yes:yes});busy=false;draw(1)}catch(e){fail=e.message;busy=false;draw()}}
 const A={
  back(){err={};fail='';S.step--;draw(1)},step(v){err={};fail='';S.step=+v;draw(1)},next(){if(check(S.step)){S.step++;draw(1)}else bad()},
  act(v){S.act=+v;draw()},addr(){if(check(2))newR(nr());else bad()},dupr(){if(check(2))newR(JSON.parse(JSON.stringify(R())));else bad()},
  delr(v){S.d.r.splice(+v,1);S.act=Math.max(0,Math.min(S.act,S.d.r.length-1));err={};draw()},
- addsvc(v){R().svc.push({k:v,v:''});draw();$('#'+pid(`d.r.${S.act}.svc.${R().svc.length-1}.v`))?.focus()},delsvc(v){R().svc.splice(+v,1);err={};draw()},
+ addsvc(v){R().svc.push({k:v,v:''});draw();foc($('#'+pid(`d.r.${S.act}.svc.${R().svc.length-1}.v`)))},delsvc(v){R().svc.splice(+v,1);err={};draw()},
  which(v){S.which=v;draw()},mon(v){const [y,m]=S.month.split('-').map(Number);S.month=iso(new Date(y,m-1+ +v,1)).slice(0,7);draw()},
  day(v){err={};S.d[S.which]=v;if(S.which==='bring'){if(S.d.hol&&!free(S.d.hol,'hol'))S.d.hol='';S.which='hol'}draw()},
  async send(){if(busy)return;for(const n of [1,2,3,4])if(!check(n)){S.step=n;return bad()}busy=true;fail='';draw();const d=S.d;
@@ -127,7 +130,7 @@ document.addEventListener('input',e=>{const t=e.target;if(t.id==='agree'){agree=
   const k=b.split('.'),l=k.pop();let o=S;k.forEach(x=>o=o[x]);o[l]=t.type==='checkbox'?t.checked:t.value;delete err[b];
   if(t.type==='checkbox')return draw();
   // Auswahlfelder nie neu zeichnen: Auf dem Handy würde sich die Liste sonst gleich nochmals öffnen.
-  if(t.tagName==='SELECT'){t.removeAttribute('aria-invalid');t.closest('label')?.querySelector('.e')?.remove();document.querySelectorAll('[data-when]').forEach(w=>{if(w.dataset.when===b)w.hidden=t.value!==w.dataset.is})}
+  if(t.tagName==='SELECT'){t.removeAttribute('aria-invalid');t.closest('.f')?.querySelector('.e')?.remove();document.querySelectorAll('[data-when]').forEach(w=>{if(w.dataset.when===b)w.hidden=t.value!==w.dataset.is})}
   save();if($('#side'))$('#side').innerHTML=side()});
 /* Seiten im weissen Banner. Texte und Saiten kommen aus dem Auftragsbuch (web_pages). */
 let P=null,run=0;
