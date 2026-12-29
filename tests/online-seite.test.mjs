@@ -89,6 +89,13 @@ test('Seiten: ohne Skript keine Tabs, mit Skript Saiten und Über, Eingaben blei
   assert.ok(await p.evaluate(() => { const n = document.querySelector('#nav'); return n.scrollWidth <= n.clientWidth; }), 'alle Tabs passen auf ein schmales Handy');
   await p.click('#nav >> text=Auftrag'); await p.waitForSelector('#i-d-vor'); assert.equal(await p.inputValue('#i-d-vor'), 'Anna'); await a.close();
 });
+test('Seiten: eigene Titel, leere Felder fallen auf den Standard zurück', async () => {
+  await db.exec(`update docs set data=jsonb_set(data,'{settings,web,texts,t}','{"saiten":{"m":"Meine <i>Saiten","h":"Welche Saite passt?","s":""},"ueber":{"h":" "},"auftrag":{"h":"Schläger bespannen"}}') where col='meta'`);
+  const a = await site('#saiten'), p = a.page; await p.waitForSelector('.strs'); assert.deepEqual([await p.innerText('#ti'), await p.innerText('#su')], ['Welche Saite passt?', '']);
+  assert.deepEqual(await p.locator('#nav a').allInnerTexts(), ['Auftrag erfassen', 'Meine <i>Saiten', 'Über tennisandmore.ch']); assert.ok(await wide(p));
+  await p.click('#nav >> text=Über'); await p.waitForSelector('.wide'); assert.equal(await p.innerText('#ti'), 'Über tennisandmore.ch');
+  await p.click('#nav >> text=Auftrag'); await p.waitForSelector('.steps'); assert.equal(await p.innerText('#ti'), 'Schläger bespannen'); assert.match(await p.innerText('#su'), /Drei kurze Schritte/); await a.close();
+});
 test('Falscher Link und ausgeschaltete Seite zeigen eine klare Meldung', async () => {
   const a = await site('#b=' + '0'.repeat(32)); assert.match(await a.page.innerText('main'), /gibt es nicht mehr/); await a.close();
   await db.exec(`update docs set data=jsonb_set(data,'{settings,web,active}','false') where col='meta'`);
@@ -128,8 +135,9 @@ test('Eigene Saite eines Online-Auftrags landet nicht in den Stammdaten', async 
 test('Auftragsbuch: Texte der Webseite, Entwurf übersteht einen eingehenden Auftrag', async () => {
   const app = await openApp({ rows: dbRows() }); await app.act('go', 'online'); await app.act('webTab', 'seiten');
   await app.page.fill('#wt-about', 'Meine Geschichte'); await app.ev(() => render()); assert.equal(await app.page.inputValue('#wt-about'), 'Meine Geschichte');
+  await app.page.fill('#wt-t_saiten_m', 'Meine Saiten'); await app.page.fill('#wt-t_saiten_s', ''); await app.page.fill('#wt-t_ueber_h', ' ');
   await app.page.fill('#wt-s_s1', 'Viel Spin'); await app.page.click('[data-submit=webTexts] button.primary'); await app.saved();
-  const w = (await app.db()).find(x => x.col === 'meta').data.settings.web; assert.deepEqual(w.texts, { intro: '', about: 'Meine Geschichte', s: { s1: 'Viel Spin' } });
+  const w = (await app.db()).find(x => x.col === 'meta').data.settings.web; assert.deepEqual(w.texts, { t: { auftrag: {}, saiten: { m: 'Meine Saiten', s: '' }, ueber: {} }, intro: '', about: 'Meine Geschichte', s: { s1: 'Viel Spin' } });
   assert.equal(w.active, false); await app.close();
 });
 test('Auftragsbuch: Formatierknöpfe setzen und entfernen, Vorschau zeigt das Ergebnis', async () => {

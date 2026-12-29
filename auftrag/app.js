@@ -126,22 +126,26 @@ document.addEventListener('input',e=>{const t=e.target;if(t.id==='agree'){agree=
   if(t.tagName==='SELECT'||t.type==='checkbox')draw();else{save();if($('#side'))$('#side').innerHTML=side()}});
 /* Seiten im weissen Banner. Texte und Saiten kommen aus dem Auftragsbuch (web_pages). */
 let P=null,run=0;
-const PAGES={'#auftrag':'Auftrag erfassen','#saiten':'Saiten','#ueber':'Über tennisandmore.ch'};
+/* Menüname, Titel, Untertitel. Eigene Angaben aus dem Auftragsbuch haben Vorrang. */
+const PAGES={auftrag:['Auftrag erfassen','Bespannungsauftrag erfassen','Drei kurze Schritte, danach bestätigst du den Auftrag auf deinem Handy.'],saiten:['Saiten','Saiten','Diese Saiten kannst du bei mir auswählen.'],ueber:['Über tennisandmore.ch','Über tennisandmore.ch','']};
+const tt=(h,i)=>{const k=h.slice(1),v=((P&&P.titles||{})[k]||{})['mhs'[i]];return typeof v==='string'&&(v.trim()||i===2)?v.trim():PAGES[k][i]};
+const isPage=h=>Object.hasOwn(PAGES,h.slice(1));
+const head=h=>{$('#ti').textContent=tt(h,1);$('#su').textContent=tt(h,2)};
 const has=h=>h==='#auftrag'||!!P&&(h==='#saiten'?P.strings.length>0:!!P.about);
-function nav_(cur){const l=Object.keys(PAGES).filter(has),n=$('#nav');n.hidden=l.length<2;n.innerHTML=l.map(h=>`<a href="${h}" ${h===cur?'aria-current="page"':''}>${PAGES[h]}</a>`).join('')}
+function nav_(cur){const l=Object.keys(PAGES).map(k=>'#'+k).filter(has),n=$('#nav');n.hidden=l.length<2;n.innerHTML=l.map(h=>`<a href="${h}" ${h===cur?'aria-current="page"':''}>${E(tt(h,0))}</a>`).join('')}
 /* Einfache Formatierung: **fett**, *kursiv*, «## Titel», «- Aufzählung». Zuerst wird alles unschädlich gemacht, dann formatiert. */
 function para(t){const inl=x=>E(x).replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g,'<strong>$1</strong>').replace(/\*(?=[^\s*])([^*]*?)(?<=[^\s*])\*/g,'<em>$1</em>');let h='',p=[],l=[];
   const end=()=>{if(p.length)h+=`<p>${p.join('<br>')}</p>`;if(l.length)h+=`<ul>${l.map(x=>`<li>${x}</li>`).join('')}</ul>`;p=[];l=[]};
   String(t).split(/\r?\n/).forEach(z=>{z=z.trim();let m;if(!z)end();else if(m=/^#{1,3}\s+(.+)$/.exec(z)){end();h+=`<h3>${inl(m[1])}</h3>`}else if(m=/^[-•]\s+(.+)$/.exec(z)){if(p.length)end();l.push(inl(m[1]))}else{if(l.length)end();p.push(inl(z))}});end();return h}
-const toOrder='<div><a class="b p lk" href="#auftrag">Auftrag erfassen</a></div>';
-const vSaiten=()=>`<div class="g">${P.intro?`<div class="card g">${para(P.intro)}</div>`:''}<div class="strs">${P.strings.map(x=>`<article class="card"><h2>${E(x.name)}</h2><p class="h">${E([x.type,x.gauge?x.gauge+' mm':''].filter(Boolean).join(' · '))}</p>${para(x.text)}<p class="pr">${chf(x.price)}</p></article>`).join('')}</div><p class="h">Preise pro Schläger für die Saite, dazu kommt die Arbeit.</p>${toOrder}</div>`;
-const vUeber=()=>`<div class="narrow wide g">${para(P.about)}${toOrder}</div>`;
+const toOrder=()=>`<div><a class="b p lk" href="#auftrag">${E(tt('#auftrag',0))}</a></div>`;
+const vSaiten=()=>`<div class="g">${P.intro?`<div class="card g">${para(P.intro)}</div>`:''}<div class="strs">${P.strings.map(x=>`<article class="card"><h2>${E(x.name)}</h2><p class="h">${E([x.type,x.gauge?x.gauge+' mm':''].filter(Boolean).join(' · '))}</p>${para(x.text)}<p class="pr">${chf(x.price)}</p></article>`).join('')}</div><p class="h">Preise pro Schläger für die Saite, dazu kommt die Arbeit.</p>${toOrder()}</div>`;
+const vUeber=()=>`<div class="narrow wide g">${para(P.about)}${toOrder()}</div>`;
 function foot(x){$('#fo').textContent=[x.name,(x.address||'').replace(/\n/g,', ')].filter(Boolean).join(', ');$('#dsmail').textContent=mail(x.mail)?' an '+x.mail:''}
 async function boot(){const me=++run,h=location.hash,m=/^#(?:b=)?([0-9a-f]{32}|[2-9a-km-np-z]{12})$/.exec(h);T=m?m[1]:'';err={};fail='';busy=false;agree=false;view=()=>'<p>Wird geladen…</p>';
-  $('#ti').textContent=T?'Auftrag bestätigen':'Bespannungsauftrag erfassen';$('#su').textContent=T?'Bitte prüfe deine Angaben und bestätige den Auftrag.':'Drei kurze Schritte, danach bestätigst du den Auftrag auf deinem Handy.';draw();
+  if(T){$('#ti').textContent='Auftrag bestätigen';$('#su').textContent='Bitte prüfe deine Angaben und bestätige den Auftrag.'}else if(P&&(!isPage(h)||has(h)))head(isPage(h)?h:'#auftrag');draw();
   if(!P)try{P=await rpc('web_pages')}catch(e){P=null}
-  if(me!==run)return;const pg=h in PAGES&&has(h)?h:'#auftrag';nav_(T?'':pg);document.title=(T?'Auftrag bestätigen':PAGES[pg])+(pg==='#ueber'?'':', tennisandmore.ch');
-  if(!T&&pg!=='#auftrag'){$('#ti').textContent=PAGES[pg];$('#su').textContent=pg==='#saiten'?'Diese Saiten kannst du bei mir auswählen.':'';foot(P);view=pg==='#saiten'?vSaiten:vUeber;return draw(1)}
+  if(me!==run)return;const pg=isPage(h)&&has(h)?h:'#auftrag',dt=T?'Auftrag bestätigen':tt(pg,0);nav_(T?'':pg);document.title=dt+(/tennisandmore/i.test(dt)?'':', tennisandmore.ch');if(!T)head(pg);
+  if(!T&&pg!=='#auftrag'){foot(P);view=pg==='#saiten'?vSaiten:vUeber;return draw(1)}
   try{
     if(T){O=await rpc('web_order',{p_tok:T});if(me!==run)return;if(O)foot(O);view=O?vConfirm:()=>info('Diesen Auftrag gibt es nicht mehr','Bitte prüfe, ob du den ganzen Link geöffnet hast.','<div><a class="b p lk" href="./">Neuen Auftrag erfassen</a></div>')}
     else{const c=await rpc('web_catalog');if(me!==run)return;C=c;foot(C);if(!C.active){$('#su').textContent='';view=()=>info('Zurzeit nehmen wir online keine Aufträge an',mail(C.mail)?`Bitte melde dich per E-Mail: <a href="mailto:${E(C.mail)}">${E(C.mail)}</a>`:'Bitte versuche es später nochmals.')}
