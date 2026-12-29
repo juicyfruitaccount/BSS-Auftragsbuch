@@ -53,6 +53,7 @@ const wide = p => p.evaluate(() => document.documentElement.scrollWidth <= inner
 
 test('Kunde erfasst zwei Schläger, bestätigt über den Link, Auftrag steht im Auftragsbuch', async () => {
   const a = await site(), p = a.page;
+  assert.equal(await p.isVisible('#impressum p'), false); await p.click('#impressum summary'); assert.match(await p.innerText('#impressum'), /Bellafiore Sport Services[\s\S]*5442 Fislisbach[\s\S]*@gmail\.com[\s\S]*CHE-153\.129\.839/); assert.ok(await wide(p));
   await a.next(); assert.equal(await p.locator('.e').count(), 3);
   await p.fill('#i-d-vor', 'Anna'); await p.fill('#i-d-nach', '<b>Test</b>'); await p.fill('#i-d-tel', '079 555 01 23'); assert.ok(await wide(p)); await a.next();
   await p.selectOption('#i-d-r-0-model', 'Wilson Blade 98 v9'); await p.selectOption('#i-d-r-0-main', 's1'); await p.fill('#i-d-r-0-kgM', '23,5'); await p.check('#i-d-r-0-same');
