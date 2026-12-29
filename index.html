@@ -1206,10 +1206,19 @@ einst(){const w=webCfg();return `<form class="panel" data-submit="webSettings"><
   <div class="grid2"><label class="f"><span>E-Mail für Beratung</span><input id="wc-mail" name="mail" type="email" value="${esc(w.mail)}"></label><label class="f"><span>Tage zwischen Abgabe und Abholung, mindestens</span><input id="wc-min" name="min" type="number" min="0" max="30" value="${webInt(w.min)}"></label></div>
   <label class="f"><span>WhatsApp-Nachricht</span><textarea id="wc-msg" name="msg" style="min-height:130px">${esc(w.msg)}</textarea></label><p class="hint" style="margin:0">Platzhalter: {vorname}, {name}, {nr}, {anzahl}, {betrag}, {link}, {firma}</p>
   <label class="f"><span>Adresse der Kundenseite (leer = automatisch)</span><input id="wc-url" name="url" type="url" value="${esc(w.url)}" placeholder="${esc(webBase())}"></label><div><button class="btn primary">Speichern</button></div></form>`}};
+/* Texte der öffentlichen Seiten. Entwürfe bleiben in ui.webT, damit ein eingehender Auftrag nichts Getipptes löscht. */
+const webTxt=()=>{const t=webCfg().texts||{};return{intro:t.intro||'',about:t.about||'',s:t.s||{}}};
+const webStrs=()=>S.strings.filter(x=>num(x.price)>0).sort((a,b)=>a.name.localeCompare(b.name,'de'));
+vWeb.seiten=()=>{const t=webTxt(),d=ui.webT||{},f=(id,l,v,max,ph,h)=>`<label class="f"><span>${l}</span><textarea id="wt-${esc(id)}" data-input="webText" data-id="${esc(id)}" maxlength="${max}" placeholder="${esc(ph)}" style="min-height:${h}px">${esc(d[id]??v)}</textarea></label>`;
+  return `<form data-submit="webTexts" style="display:grid;gap:16px"><p class="hint" style="margin:0">Diese Texte erscheinen auf deiner Webseite. Eine leere Zeile beginnt einen neuen Absatz.</p>
+  <div class="panel"><h3>Über tennisandmore.ch</h3>${f('about','Dein Text',t.about,8000,'Wer bin ich? Seit wann bespanne ich Schläger? Womit arbeite ich? Was ist mir wichtig? Warum mache ich das gerne?',240)}<p class="hint" style="margin:0">Solange hier nichts steht, ist die Seite auf der Webseite nicht sichtbar.</p></div>
+  <div class="panel"><h3>Saiten</h3>${f('intro','Einleitung (freiwillig)',t.intro,2000,'z.B. wie du bei der Auswahl hilfst',90)}
+  ${webStrs().map(x=>f('s_'+x.id,esc(x.name)+(x.gauge?`, ${esc(x.gauge)} mm`:'')+(webCfg().off[x.id]?' (online ausgeblendet)':''),t.s[x.id]||'',2000,'Für wen eignet sich diese Saite? Wie spielt sie sich?',90)).join('')||'<p class="hint">Noch keine Saiten mit Preis in den Stammdaten.</p>'}</div>
+  <div><button class="btn primary">Speichern</button></div></form>`};
 function vOnline(){const w=webCfg(),v=ui.webV||'eingang';
   return `<div class="bar"><h2>Online-Aufträge</h2><button class="btn ${w.active?'':'primary'}" data-act="webActive">${w.active?'Ausschalten':'Einschalten'}</button></div>
   <div class="panel"><span><b>${w.active?'Kunden können online Aufträge erfassen.':'Die Kundenseite ist ausgeschaltet.'}</b></span><div class="bar"><span class="hint" style="user-select:all;word-break:break-all">${esc(webBase())}</span><button class="btn sm" data-act="copyTxt" data-id="${esc(webBase())}">Link kopieren</button></div></div>
-  <div class="chips">${[['eingang','Eingang'],['plaetze','Plätze pro Tag'],['angebot','Auswahllisten'],['einst','Konditionen und Texte']].map(([k,l])=>`<button class="chip" data-act="webTab" data-id="${k}" aria-pressed="${v===k}">${l}</button>`).join('')}</div>${vWeb[v]()}`}
+  <div class="chips">${[['eingang','Eingang'],['plaetze','Plätze pro Tag'],['angebot','Auswahllisten'],['einst','Konditionen und Texte'],['seiten','Seiten der Webseite']].map(([k,l])=>`<button class="chip" data-act="webTab" data-id="${k}" aria-pressed="${v===k}">${l}</button>`).join('')}</div>${vWeb[v]()}`}
 const webDayCap=n=>{const w=webCfg();webSet({day:{...w.day,[ui.webD]:webInt(n)}})};
 function webMarkSent(id){const o=WEB.find(x=>x.id===id);if(!o)return;
   sb.rpc('web_sent',{p_id:id}).then(({error})=>{if(error){toast('Konnte nicht als gesendet markiert werden. Bitte nochmals versuchen.');return}
@@ -1348,6 +1357,8 @@ const A={
 const SUBMIT={
   webRange(f){const d=fd(f),day={...webCfg().day},n=webInt(d.n);if(!d.a||!d.b||d.b<d.a||addDays(d.a,366)<d.b){toast('Bitte einen gültigen Zeitraum bis höchstens ein Jahr wählen');return}
     for(let x=d.a;x<=d.b;x=addDays(x,1))day[x]=n;Object.keys(day).forEach(x=>{if(x<today())delete day[x]});ui.webM=d.a.slice(0,7);webSet({day});toast('Zeitraum übernommen')},
+  webTexts(f){const s={...webTxt().s};webStrs().forEach(x=>{const e=f.querySelector('#wt-s_'+CSS.escape(x.id));if(e){const v=e.value.trim();if(v)s[x.id]=v;else delete s[x.id]}});
+    const texts={intro:f.querySelector('#wt-intro').value.trim(),about:f.querySelector('#wt-about').value.trim(),s};ui.webT=null;webSet({texts});toast('Gespeichert. Die Webseite zeigt die Texte sofort.')},
   webSettings(f){const d=fd(f);if(d.url&&!/^https:\/\//.test(d.url)){toast('Die Adresse muss mit https:// beginnen');return}
     webSet({cond:d.cond,mail:d.mail,min:Math.min(30,webInt(d.min)),msg:d.msg||WEB_DEF.msg,url:d.url&&!d.url.endsWith('/')?d.url+'/':d.url});toast('Gespeichert')},
   saveSettings(f){const d=fd(f);Object.assign(S.settings,{name:d.name,address:d.address,labor:num(d.labor),msg:d.msg,twintMsg:d.twintMsg,twintDefault:!!f.querySelector('#s-twintDefault').checked});render();toast('Gespeichert')},
@@ -1436,6 +1447,7 @@ document.addEventListener('input',e=>{const t=e.target,k=t.dataset.input;
   if(k==='q'||k==='cq'||k==='pq'){ui[k]=t.value;const pos=t.selectionStart;render();const n=$('#'+k);n.focus();n.setSelectionRange(pos,pos);return}
   if(k==='qsearch'){Q.name=t.value;$('#q-sugg').innerHTML=qSuggest(t.value);return}
   if(k==='disc'){draft.dVal=t.value;$('#ck-sum').innerHTML=sumHtml();document.querySelectorAll('[data-act="dQuick"]').forEach(b=>b.setAttribute('aria-pressed',draft.dType==='pct'&&num(t.value)===+b.dataset.id));return}
+  if(k==='webText'){(ui.webT=ui.webT||{})[t.dataset.id]=t.value;return}
   if(k==='priceTouch'){priceTouched=true;updateOrderTotal();return}
   if(k==='orderSum'){updateOrderTotal();return}
   if(t.id==='o-main'||t.id==='o-cross')refreshOrderPrice()});

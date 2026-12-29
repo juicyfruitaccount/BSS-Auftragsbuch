@@ -124,15 +124,27 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&
 document.addEventListener('input',e=>{const t=e.target;if(t.id==='agree'){agree=t.checked;delete err.agree;return}const b=t.dataset.b;if(!b)return;
   const k=b.split('.'),l=k.pop();let o=S;k.forEach(x=>o=o[x]);o[l]=t.type==='checkbox'?t.checked:t.value;delete err[b];
   if(t.tagName==='SELECT'||t.type==='checkbox')draw();else{save();if($('#side'))$('#side').innerHTML=side()}});
+/* Seiten im weissen Banner. Texte und Saiten kommen aus dem Auftragsbuch (web_pages). */
+let P=null,run=0;
+const PAGES={'#auftrag':'Auftrag erfassen','#saiten':'Saiten','#ueber':'Über tennisandmore.ch'};
+const has=h=>h==='#auftrag'||!!P&&(h==='#saiten'?P.strings.length>0:!!P.about);
+function nav_(cur){const l=Object.keys(PAGES).filter(has),n=$('#nav');n.hidden=l.length<2;n.innerHTML=l.map(h=>`<a href="${h}" ${h===cur?'aria-current="page"':''}>${PAGES[h]}</a>`).join('')}
+const para=t=>String(t).split(/\n\s*\n/).filter(x=>x.trim()).map(x=>`<p style="white-space:pre-line">${E(x.trim())}</p>`).join('');
+const toOrder='<div><a class="b p lk" href="#auftrag">Auftrag erfassen</a></div>';
+const vSaiten=()=>`<div class="g">${P.intro?`<div class="card g">${para(P.intro)}</div>`:''}<div class="strs">${P.strings.map(x=>`<article class="card"><h2>${E(x.name)}</h2><p class="h">${E([x.type,x.gauge?x.gauge+' mm':''].filter(Boolean).join(' · '))}</p>${para(x.text)}<p class="pr">${chf(x.price)}</p></article>`).join('')}</div><p class="h">Preise pro Schläger für die Saite, dazu kommt die Arbeit.</p>${toOrder}</div>`;
+const vUeber=()=>`<div class="narrow wide g">${para(P.about)}${toOrder}</div>`;
 function foot(x){$('#fo').textContent=[x.name,(x.address||'').replace(/\n/g,', ')].filter(Boolean).join(', ');$('#dsmail').textContent=mail(x.mail)?' an '+x.mail:''}
-async function boot(){const m=/^#(?:b=)?([0-9a-f]{32}|[2-9a-km-np-z]{12})$/.exec(location.hash);T=m?m[1]:'';err={};fail='';busy=false;agree=false;view=()=>'<p>Wird geladen…</p>';
+async function boot(){const me=++run,h=location.hash,m=/^#(?:b=)?([0-9a-f]{32}|[2-9a-km-np-z]{12})$/.exec(h);T=m?m[1]:'';err={};fail='';busy=false;agree=false;view=()=>'<p>Wird geladen…</p>';
   $('#ti').textContent=T?'Auftrag bestätigen':'Bespannungsauftrag erfassen';$('#su').textContent=T?'Bitte prüfe deine Angaben und bestätige den Auftrag.':'Drei kurze Schritte, danach bestätigst du den Auftrag auf deinem Handy.';draw();
+  if(!P)try{P=await rpc('web_pages')}catch(e){P=null}
+  if(me!==run)return;const pg=h in PAGES&&has(h)?h:'#auftrag';nav_(T?'':pg);document.title=(T?'Auftrag bestätigen':PAGES[pg])+(pg==='#ueber'?'':', tennisandmore.ch');
+  if(!T&&pg!=='#auftrag'){$('#ti').textContent=PAGES[pg];$('#su').textContent=pg==='#saiten'?'Diese Saiten kannst du bei mir auswählen.':'';foot(P);view=pg==='#saiten'?vSaiten:vUeber;return draw(1)}
   try{
-    if(T){O=await rpc('web_order',{p_tok:T});if(O)foot(O);view=O?vConfirm:()=>info('Diesen Auftrag gibt es nicht mehr','Bitte prüfe, ob du den ganzen Link geöffnet hast.','<div><a class="b p lk" href="./">Neuen Auftrag erfassen</a></div>')}
-    else{C=await rpc('web_catalog');foot(C);if(!C.active){$('#su').textContent='';view=()=>info('Zurzeit nehmen wir online keine Aufträge an',mail(C.mail)?`Bitte melde dich per E-Mail: <a href="mailto:${E(C.mail)}">${E(C.mail)}</a>`:'Bitte versuche es später nochmals.')}
+    if(T){O=await rpc('web_order',{p_tok:T});if(me!==run)return;if(O)foot(O);view=O?vConfirm:()=>info('Diesen Auftrag gibt es nicht mehr','Bitte prüfe, ob du den ganzen Link geöffnet hast.','<div><a class="b p lk" href="./">Neuen Auftrag erfassen</a></div>')}
+    else{const c=await rpc('web_catalog');if(me!==run)return;C=c;foot(C);if(!C.active){$('#su').textContent='';view=()=>info('Zurzeit nehmen wir online keine Aufträge an',mail(C.mail)?`Bitte melde dich per E-Mail: <a href="mailto:${E(C.mail)}">${E(C.mail)}</a>`:'Bitte versuche es später nochmals.')}
       else{load();if(!S.month||S.month<C.today.slice(0,7))S.month=C.today.slice(0,7);S.act=Math.min(S.act,S.d.r.length-1);
         for(let n=1;n<S.step;n++)if(!check(n)){S.step=n;break}err={};view=vForm}}
-  }catch(e){view=()=>info('Keine Verbindung',E(e.message),'<div><button class="b p" data-a="retry">Nochmals versuchen</button></div>')}
+  }catch(e){if(me!==run)return;view=()=>info('Keine Verbindung',E(e.message),'<div><button class="b p" data-a="retry">Nochmals versuchen</button></div>')}
   draw()}
 addEventListener('hashchange',boot);
 boot();
