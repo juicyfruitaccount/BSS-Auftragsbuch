@@ -37,7 +37,11 @@ const mName=r=>r.model===OTHER?r.other.trim()||'Anderes Modell':r.model;
 const sName=(r,k)=>r[k]==='own'?'Eigene Saite'+(r[k+'Own'].trim()?` (${r[k+'Own'].trim()})`:''):(x=>x?sLab(x):'')(item('strings',r[k]));
 function phone(v){let t=String(v).replace(/[^\d+]/g,'');if(t.startsWith('00'))t='+'+t.slice(2);else if(t.startsWith('0'))t='+41'+t.slice(1);if(t.startsWith('+41'))return /^\+417\d{8}$/.test(t)?t.replace(/^\+41(\d\d)(\d{3})(\d\d)(\d\d)$/,'+41 $1 $2 $3 $4'):'';return /^\+[1-9]\d{8,14}$/.test(t)?t:''}
 const left=d=>C.days[d]||0,isOpen=d=>d in C.days;
-const free=(d,w)=>isOpen(d)&&d>=C.today&&(w==='bring'||(d>=add(S.d.bring||C.today,C.min)&&left(d)>=S.d.r.length));
+// Mehrere Schläger dürfen sich auf mehrere Tage bis zum Abholtag verteilen. Am Abholtag selbst muss ein Platz frei sein.
+const from=()=>add(S.d.bring||C.today,C.min),sumTo=h=>Object.keys(C.days).reduce((t,d)=>d>=from()&&d<=h?t+left(d):t,0);
+const free=(d,w)=>isOpen(d)&&d>=C.today&&(w==='bring'||(d>=from()&&left(d)>0&&sumTo(d)>=S.d.r.length));
+const first=()=>Object.keys(C.days).sort().find(d=>free(d,'hol'));
+const holHint=()=>{const n=S.d.r.length,f=first();return `Unter dem Datum siehst du die freien Plätze pro Tag. ${n>1?`Deine ${n} Schläger können auf mehrere Tage verteilt werden. `:''}${f?`Frühester Abholtag: <b>${fd(f)}</b>.`:`Für ${plur(n)} hat es in den nächsten Monaten nicht genug freie Plätze.${mail(C.mail)?` Bitte melde dich per E-Mail: ${E(C.mail)}`:''}`}`};
 
 const er=p=>err[p]?`<span class="e">${E(err[p])}</span>`:'';
 const pid=p=>'i-'+p.replace(/\./g,'-'),get=p=>p.split('.').reduce((o,k)=>o[k],S),inv=p=>err[p]?'aria-invalid="true"':'';
@@ -69,7 +73,7 @@ ${S.d.r.map((r,i)=>i===S.act?rForm(i):`<div class="rk row sp"><div><h3>Schläger
 <div class="more"><button class="b" data-a="addr">+ Weiteren Schläger</button><button class="b" data-a="dupr">+ Weiteren mit gleicher Bespannung</button></div>
 <label class="f"><span>Bemerkung (freiwillig)</span><textarea id="i-note" data-b="d.note" rows="2" maxlength="500">${E(S.d.note)}</textarea></label>${nav(1,'Weiter zum Termin')}`,
 3:()=>`<h2>Dein Termin</h2><div class="pick">${[['bring','Schläger bringen'],['hol','Schläger abholen']].map(([k,l])=>`<button data-a="which" data-v="${k}" aria-pressed="${S.which===k}" ${k==='hol'&&!S.d.bring?'disabled':''}>${l}<b>${fd(S.d[k])||'Tag wählen'}</b></button>`).join('')}</div>${er('date')}${cal()}
-<p class="h">${S.which==='hol'?`Unter dem Datum siehst du die freien Plätze. Du brauchst ${S.d.r.length===1?'einen Platz':S.d.r.length+' Plätze'} für ${plur(S.d.r.length)}.`:'Wähle zuerst den Tag, an dem du vorbeikommst. Danach siehst du die freien Plätze zum Abholen.'}</p>${nav(1,'Auftrag prüfen')}`,
+<p class="h">${S.which==='hol'?holHint():'Wähle zuerst den Tag, an dem du vorbeikommst. Danach siehst du die freien Plätze zum Abholen.'}</p>${nav(1,'Auftrag prüfen')}`,
 4:()=>`<h2>Stimmt alles?</h2><div class="box">${sumDraft()}</div>${sel('d.pay','Wie möchtest du bezahlen?',opt('','Bitte wählen',S.d.pay)+Object.entries(PAY).map(([k,l])=>opt(k,l,S.d.pay)).join(''))}<p>Nach dem Absenden prüfen wir deinen Auftrag und schicken dir eine WhatsApp-Nachricht. Erst mit deiner Bestätigung auf dem Handy wird er verbindlich.</p>${fail?`<p class="err" role="alert">${E(fail)}</p>`:''}<div class="nav"><button class="b" data-a="back" ${busy?'disabled':''}>Zurück</button><button class="b y" data-a="send" ${busy?'disabled':''}>${busy?'Wird gesendet…':'Auftrag absenden'}</button></div>`};
 function cal(){const ym=S.month,[y,m]=ym.split('-').map(Number),n=new Date(y,m,0).getDate(),o=(new Date(y,m-1,1).getDay()+6)%7,d0=S.d,hol=S.which==='hol',last=add(C.today,120).slice(0,7);let h='';
   for(let i=1;i<=n;i++){const d=`${ym}-${p2(i)}`,s=d===d0.bring||d===d0.hol,mid=d0.bring&&d0.hol&&d>d0.bring&&d<d0.hol,l=left(d),show=hol&&isOpen(d)&&d>=add(d0.bring||C.today,C.min);
@@ -91,7 +95,7 @@ function check(n){const d=S.d;err={};
   if(n===2){let f=-1;d.r.forEach((r,i)=>{const p=`d.r.${i}.`,c=Object.keys(err).length,K=k=>{if(!/^\d{1,2}([.,]\d{1,2})?$/.test(r[k].trim())||num(r[k])<10||num(r[k])>40)err[p+k]='Bitte 10 bis 40 kg eingeben'};
     const s=k=>{if(r[k]!=='own'&&!item('strings',r[k]))err[p+k]='Bitte Saite wählen'};s('main');K('kgM');if(!r.same){s('cross');K('kgC')}r.svc.forEach((x,j)=>{if(!item(x.k,x.v))err[p+`svc.${j}.v`]='Bitte auswählen oder Zeile entfernen'});
     if(f<0&&Object.keys(err).length>c)f=i});if(f>=0&&!Object.keys(err).some(k=>k.startsWith(`d.r.${S.act}.`)))S.act=f}
-  if(n===3&&!(d.bring&&d.hol&&free(d.bring,'bring')&&free(d.hol,'hol')))err.date=d.hol&&left(d.hol)<d.r.length?'An diesem Tag hat es nicht genug freie Plätze. Bitte einen anderen Abholtag wählen.':'Bitte Abgabetag und Abholtag wählen';
+  if(n===3&&!(d.bring&&d.hol&&free(d.bring,'bring')&&free(d.hol,'hol')))err.date=d.hol&&!free(d.hol,'hol')?'Bis zu diesem Tag hat es nicht genug freie Plätze. Bitte einen späteren Abholtag wählen.':'Bitte Abgabetag und Abholtag wählen';
   if(n===4&&!PAY[d.pay])err['d.pay']='Bitte Bezahlung wählen';
   return !Object.keys(err).length}
 
@@ -120,7 +124,7 @@ const A={
  delr(v){S.d.r.splice(+v,1);S.act=Math.max(0,Math.min(S.act,S.d.r.length-1));err={};draw()},
  addsvc(v){R().svc.push({k:v,v:''});draw();foc($('#'+pid(`d.r.${S.act}.svc.${R().svc.length-1}.v`)))},delsvc(v){R().svc.splice(+v,1);err={};draw()},
  which(v){S.which=v;draw()},mon(v){const [y,m]=S.month.split('-').map(Number);S.month=iso(new Date(y,m-1+ +v,1)).slice(0,7);draw()},
- day(v){err={};S.d[S.which]=v;if(S.which==='bring'){if(S.d.hol&&!free(S.d.hol,'hol'))S.d.hol='';S.which='hol'}draw()},
+ day(v){err={};S.d[S.which]=v;if(S.which==='bring'){if(S.d.hol&&!free(S.d.hol,'hol'))S.d.hol='';S.which='hol';const f=first();if(f&&f.slice(0,7)>S.month)S.month=f.slice(0,7)}draw()},
  async send(){if(busy)return;for(const n of [1,2,3,4])if(!check(n)){S.step=n;return bad()}busy=true;fail='';draw();const d=S.d;
    try{const r=await rpc('web_submit',{p:{...d,r:d.r.map(r=>({...r,model:r.model?mName(r):'',kgM:r.kgM.replace(',','.'),kgC:r.kgC.replace(',','.')}))}});S={...S,step:1,act:0,which:'bring',d:blank(),done:{...r,vor:d.vor,tel:d.tel}};busy=false;draw(1)}
    catch(e){fail=e.message;try{C=await rpc('web_catalog')}catch(_){}busy=false;if(!C.active)return boot();if(S.d.hol&&!free(S.d.hol,'hol')){S.d.hol='';S.which='hol';S.step=3;err={date:fail};fail=''}draw()}},

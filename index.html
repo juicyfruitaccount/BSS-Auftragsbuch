@@ -492,7 +492,7 @@ function orderCard(o,showWho=true){
     <div class="o-spec">${stringTxt(o)} ${tensionTxt(o)?`· <span class="tension num">${tensionTxt(o)}</span>`:''}${o.prestretch&&o.prestretch!=='0%'?` · Vordehnung ${esc(o.prestretch)}`:''}${o.knots?` · ${esc(o.knots)} Knoten`:''}</div>
     ${r&&o.status!=='abgeholt'&&tuningLines(r).length?`<div class="o-meta"><span class="pill st-in_arbeit">Tuning</span> ${tuningLines(r).map(esc).join(' · ')}</div>`:(r&&o.status!=='abgeholt'&&(r.tuning||{}).wanted?`<div class="o-meta"><span class="pill st-in_arbeit">Tuning gewünscht</span></div>`:'')}
     ${o.items&&o.items.length||discLabel(o.discount)?`<div class="o-meta">${o.items.map(i=>`${num(i.qty)>1?num(i.qty)+'× ':''}${esc(i.name)}`).join(', ')}${o.items.length&&discLabel(o.discount)?' · ':''}${discLabel(o.discount)?`<b>${esc(discLabel(o.discount))} (−${money(calc(o).disc)})</b>`:''}</div>`:''}
-    <div class="o-meta">Eingang ${fmtDs(o.receivedAt)} · ${o.status==='abgeholt'?'Abgeholt':'Abholung'} <span class="${late?'late':''}">${fmtDs(o.dueAt)}${late?' (überfällig)':''}</span>${o.notes?' · '+esc(o.notes):''}</div>
+    <div class="o-meta">Eingang ${fmtDs(o.receivedAt)} · ${o.status==='abgeholt'?'Abgeholt':'Abholung'} <span class="${late?'late':''}">${fmtDs(o.dueAt)}${late?' (überfällig)':''}</span>${o.planAt&&o.status!=='abgeholt'?` · <b>Bespannen ${fmtDs(o.planAt)}</b>`:''}${o.notes?' · '+esc(o.notes):''}</div>
     <div class="o-actions">
       ${nx?`<button class="btn sm ${nx[0]==='fertig'?'ball':'primary'}" data-act="advance" data-id="${o.id}">${nx[1]}</button>`:''}
       ${o.status==='fertig'?`<button class="btn sm" data-act="message" data-id="${o.id}">Kunde informieren</button>`:''}
@@ -1180,7 +1180,8 @@ const webLink=o=>webBase()+'#'+o.tok;
 const webInt=v=>Math.max(0,Math.min(99,Math.round(num(v))));
 const webHeld=o=>(o.st==='neu'||o.st==='gesendet')&&Date.parse(o.holdUntil)>Date.now();
 const webCap=d=>{const w=webCfg();return webInt(w.day[d]??w.week[new Date(d+'T12:00').getDay()]??0)};
-const webUsed=d=>S.orders.filter(o=>o.dueAt===d&&!o.test).length+WEB.filter(o=>o.hol===d&&webHeld(o)).reduce((a,o)=>a+o.r.length,0);
+const webPlan=o=>o.r.map((_,i)=>(o.plan||[])[i]||o.hol); // Bespannungstag pro Schläger
+const webUsed=d=>S.orders.filter(o=>(o.planAt||o.dueAt)===d&&!o.test).length+WEB.filter(webHeld).reduce((a,o)=>a+webPlan(o).filter(x=>x===d).length,0);
 const webMsg=o=>{const m={vorname:o.vor,name:o.vor+' '+o.nach,nr:o.no,anzahl:o.r.length===1?'1 Schläger':o.r.length+' Schläger',betrag:money(o.total),link:webLink(o),firma:S.settings.name||''};
   let t=webCfg().msg.replace(/\{(\w+)\}/g,(x,k)=>k in m?m[k]:x).trim();return t.includes(webLink(o))?t:t+'\n'+webLink(o)};
 function webBadge(){const n=WEB.filter(o=>o.st==='neu').length,e=$('#web-n');if(e){e.textContent=n;e.hidden=!n}}
@@ -1188,14 +1189,14 @@ function webCard(o){const [l,c]=WEB_ST[o.st]||[o.st,''],open=o.st==='neu'||o.st=
   return `<article class="order"><div class="o-top"><span class="o-no num">Online ${esc(o.no)}</span><span class="pill ${c}">${l}</span>${open&&!webHeld(o)?'<span class="pill p-open">Reservation abgelaufen</span>':''}<span class="sp"></span><span class="o-price num">${money(o.total)}</span></div>
   <div class="o-who">${esc(o.vor+' '+o.nach)} · <span class="num">${esc(o.tel)}</span></div>
   ${o.r.map((r,i)=>`<div class="o-spec">${o.r.length>1?`<b>${i+1}.</b> `:''}${r.model?esc(r.model)+' · ':''}${stringTxt(r)} · <span class="tension num">${esc(tensionTxt(r))}</span>${r.items.length?' · '+r.items.map(x=>esc(x.name)).join(', '):''}</div>`).join('')}
-  <div class="o-meta">Bringt ${fmtDs(o.bring)} · Holt ${fmtDs(o.hol)} · ${o.pay==='twint'?'TWINT im Voraus':'Zahlt bei Abholung'}${o.note?' · '+esc(o.note):''}</div>
+  <div class="o-meta">Bringt ${fmtDs(o.bring)} · Holt ${fmtDs(o.hol)}${webPlan(o).some(d=>d!==o.hol)?` · Bespannen ${Object.entries(webPlan(o).reduce((a,d)=>(a[d]=(a[d]||0)+1,a),{})).map(([d,n])=>`${n}× ${fmtDs(d)}`).join(', ')}`:''} · ${o.pay==='twint'?'TWINT im Voraus':'Zahlt bei Abholung'}${o.note?' · '+esc(o.note):''}</div>
   <div class="o-actions">${open?`<button class="btn sm ${o.st==='neu'?'primary':''}" data-act="webMsg" data-id="${esc(o.id)}">${o.st==='neu'?'WhatsApp senden':'Nochmals senden'}</button>`:''}${o.st==='best'?'<button class="btn sm" data-act="go" data-id="auftraege">Zu den Aufträgen</button>':''}<button class="btn sm ghost" data-act="webDel" data-id="${esc(o.id)}">Löschen</button></div></article>`}
 const vWeb={
 eingang(){const g=[['Zu erledigen',o=>o.st==='neu'],['Wartet auf den Kunden',o=>o.st==='gesendet'],['Abgeschlossen',o=>o.st==='best'||o.st==='abgelehnt']];
   return WEB.length?g.map(([t,f])=>{const l=WEB.filter(f).sort((a,b)=>b.no-a.no);return l.length?`<h3>${t}</h3><div class="list">${l.map(webCard).join('')}</div>`:''}).join(''):'<div class="empty">Noch keine Online-Aufträge.</div>'},
 plaetze(){const w=webCfg(),t=today(),ym=ui.webM&&ui.webM>=t.slice(0,7)?ui.webM:t.slice(0,7),[y,m]=ym.split('-').map(Number),n=new Date(y,m,0).getDate(),off=(new Date(y,m-1,1).getDay()+6)%7,s=ui.webD;let h='';
   for(let i=1;i<=n;i++){const d=ym+'-'+pad(i),c=webCap(d),u=webUsed(d);h+=`<button data-act="webDay" data-id="${d}" ${i===1?`style="grid-column:${off+1}"`:''} class="${d===s?'sel':c?'':'zu'} ${d in w.day?'own':''}" ${d<t?'disabled':''} aria-label="${fmtDs(d)}, ${u} von ${c} belegt">${i}<small>${c?Math.max(0,c-u)+' frei':'zu'}</small></button>`}
-  return `<div class="panel"><p class="hint" style="margin:0">Tippe auf einen Tag und lege fest, wie viele Schläger du auf diesen Tag fertig machst. Alle Aufträge mit diesem Abholtermin zählen mit, auch die selbst erfassten.</p>
+  return `<div class="panel"><p class="hint" style="margin:0">Tippe auf einen Tag und lege fest, wie viele Schläger du auf diesen Tag fertig machst. Alle Aufträge zählen mit, auch die selbst erfassten (am Abholtermin). Online-Aufträge mit mehreren Schlägern verteilen sich automatisch auf mehrere Tage vor der Abholung.</p>
   <div class="bar"><button class="btn" data-act="webMon" data-id="-1" aria-label="Vorheriger Monat" ${ym<=t.slice(0,7)?'disabled':''}>‹</button><h3>${MONTHS[m-1]} ${y}</h3><button class="btn" data-act="webMon" data-id="1" aria-label="Nächster Monat">›</button></div>
   <div class="wcal">${[1,2,3,4,5,6,0].map(i=>`<span>${WD[i]}</span>`).join('')}${h}</div>
   ${s?`<div class="bar"><div><h3>${fmtDs(s)}</h3><span class="hint">${webUsed(s)} belegt, ${Math.max(0,webCap(s)-webUsed(s))} frei</span></div><div class="wstep"><button class="btn" data-act="webCapAdd" data-id="-1" aria-label="Ein Platz weniger">−</button><b id="web-cap" class="num">${webCap(s)}</b><button class="btn" data-act="webCapAdd" data-id="1" aria-label="Ein Platz mehr">+</button></div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="webClose">Tag schliessen</button>${s in w.day?'<button class="btn sm ghost" data-act="webStd">Zurück zum Wochenplan</button>':''}</div>`:''}</div>
@@ -1398,7 +1399,7 @@ const SUBMIT={
   saveOrder(f){const d=fd(f),id=f.dataset.id;
     if(!d.main){toast('Bitte die Längssaite angeben');$('#o-main').focus();return}
     const data={customerId:d.customerId,racketId:d.racketId,main:d.main,cross:d.cross&&d.cross!==d.main?d.cross:'',tMain:d.tMain,tCross:d.tCross||d.tMain,prestretch:d.prestretch,knots:d.knots,receivedAt:d.receivedAt,dueAt:d.dueAt,labor:num(d.labor),stringPrice:num(d.stringPrice),paid:!!f.querySelector('#o-paid').checked,notes:d.notes};
-    let o;if(id){o=S.orders.find(x=>x.id===id);if(d.status)data.status=d.status;if(data.paid&&!o.paid)data.paidAt=today();Object.assign(o,data)}
+    let o;if(id){o=S.orders.find(x=>x.id===id);if(d.status)data.status=d.status;if(data.paid&&!o.paid)data.paidAt=today();if(data.dueAt!==o.dueAt)delete o.planAt;Object.assign(o,data)}
     else{o={id:uid(),no:nextNo(),status:'angenommen',...data,items:[],discount:null,paidAt:data.paid?today():''};const rr=rack(cust(o.customerId),o.racketId);if(rr&&rr.tuning&&rr.tuning.wanted)o.tuning=snapTuning(rr);S.orders.push(o)}
     if(d.racketId&&f.querySelector('#o-savepref')?.checked){const r=rack(cust(d.customerId),d.racketId);if(r)r.pref={...r.pref,main:data.main,cross:data.cross,tMain:data.tMain,tCross:data.tCross,prestretch:data.prestretch,knots:data.knots}}
     if(!isOwnString(data.main)&&!S.strings.some(s=>s.name.toLowerCase()===data.main.toLowerCase()))S.strings.push({id:uid(),name:data.main,gauge:'',type:'Poly',price:data.cross?0:data.stringPrice});

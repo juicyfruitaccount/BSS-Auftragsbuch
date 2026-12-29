@@ -113,6 +113,17 @@ test('Seiten: eigene Titel, leere Felder fallen auf den Standard zurück', async
   await p.click('#nav >> text=Über'); await p.waitForSelector('.wide'); assert.equal(await p.innerText('#ti'), 'Über tennisandmore.ch');
   await p.click('#nav >> text=Auftrag'); await p.waitForSelector('.steps'); assert.equal(await p.innerText('#ti'), 'Schläger bespannen'); assert.match(await p.innerText('#su'), /Drei kurze Schritte/); await a.close();
 });
+test('Kapazität 1 pro Tag: zwei Schläger sind mit genug Vorlauf buchbar', async () => {
+  await db.exec(`delete from docs where col in ('orders','web'); update docs set data=jsonb_set(data,'{settings,web,week}','{"0":1,"1":1,"2":1,"3":1,"4":1,"5":1,"6":1}') where col='meta'`);
+  const a = await site(), p = a.page; await p.fill('#i-d-vor', 'A'); await p.fill('#i-d-nach', 'B'); await p.fill('#i-d-tel', '0795550199'); await a.next();
+  await p.selectOption('#i-d-r-0-main', 's1'); await p.fill('#i-d-r-0-kgM', '23'); await p.check('#i-d-r-0-same'); await p.click('[data-a=dupr]'); await a.next();
+  const D = (await row('meta')).length && (await db.query(`select to_char(bss_private.today()+i,'YYYY-MM-DD') d from generate_series(0,3) i`)).rows.map(r => r.d);
+  await p.click(`[data-v="${D[0]}"]`); assert.match(await p.innerText('main'), new RegExp('Frühester Abholtag: .*' + D[2].slice(8) + '\\.' + D[2].slice(5, 7)));
+  const pick = async d => { const m = async () => p.locator(`[data-v="${d}"]`).count(); if (!await m()) await p.click('[data-a=mon][data-v="1"]'); return p.locator(`[data-v="${d}"]`); };
+  if (D[1].slice(0, 7) === D[2].slice(0, 7)) assert.ok(await (await pick(D[1])).isDisabled(), 'ein Tag reicht nicht für zwei Schläger');
+  await (await pick(D[2])).click(); await a.next(); await p.selectOption('#i-d-pay', 'hol'); await p.click('[data-a=send]'); await p.waitForSelector('text=Jetzt fehlt nur noch');
+  assert.deepEqual((await row('web'))[0].plan, [D[1], D[2]]); await a.close();
+});
 test('Falscher Link und ausgeschaltete Seite zeigen eine klare Meldung', async () => {
   const a = await site('#b=' + '0'.repeat(32)); assert.match(await a.page.innerText('main'), /gibt es nicht mehr/); await a.close();
   await db.exec(`update docs set data=jsonb_set(data,'{settings,web,active}','false') where col='meta'`);
@@ -143,6 +154,12 @@ test('Auftragsbuch: Plätze pro Tag, Wochenplan, Ferien, Auswahllisten', async (
   await app.act('webTab', 'angebot'); await app.page.uncheck('#wo-s1'); await app.act('webActive'); await app.saved();
   const m = (await app.db()).find(x => x.col === 'meta').data.settings; assert.equal(m.web.active, true); assert.deepEqual(m.web.off, { s1: true }); assert.equal(m.labor, 25);
   await app.act('go', 'einstellungen'); await app.page.click('[data-submit=saveSettings] button.primary'); assert.equal(await app.ev(() => webCfg().active), true); await app.close();
+});
+test('Auftragsbuch: verteilte Schläger zählen am Bespannungstag, neuer Abholtermin hebt die Planung auf', async () => {
+  const r = web().r[0], app = await openApp({ rows: [...dbRows({ customers: [customer()], orders: [order({ racketId: '', dueAt: '2026-11-13', planAt: '2026-11-12' })] }), { col: 'web', id: 'w1', data: web({ r: [r, r], plan: ['2026-11-10', '2026-11-11'] }) }] });
+  assert.deepEqual(await app.ev(() => ['10', '11', '12', '13'].map(d => webUsed('2026-11-' + d))), [1, 1, 1, 0]); assert.match(await app.mainText(), /Bespannen Do 12\.11\./);
+  await app.act('go', 'online'); assert.match(await app.mainText(), /Bespannen 1× Di 10\.11\., 1× Mi 11\.11\./);
+  await app.act('go', 'auftraege'); await app.act('editOrder', 'o1'); await app.page.fill('#o-due', '2026-11-16'); await app.page.click('[data-submit=saveOrder] button.primary'); assert.equal(await app.ev(() => webUsed('2026-11-16')), 1); await app.close();
 });
 test('Eigene Saite eines Online-Auftrags landet nicht in den Stammdaten', async () => {
   const app = await openApp({ rows: dbRows({ customers: [customer()], orders: [order({ racketId: '', racketNote: 'Völkl V1', main: 'Eigene Saite (Naturdarm)', stringPrice: 0, web: 1001, webPay: 'twint' })] }) });
