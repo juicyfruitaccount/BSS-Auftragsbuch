@@ -81,10 +81,11 @@ test('Seiten: ohne Skript keine Tabs, mit Skript Saiten und Über, Eingaben blei
   const x = await site(); assert.equal(await x.page.isVisible('#nav'), false); await x.close();
   await db.exec(await readFile(path.join(ROOT, 'supabase/online-seiten.sql'), 'utf8'));
   const y = await site(); assert.deepEqual(await y.page.locator('#nav a').allInnerTexts(), ['Auftrag erfassen', 'Saiten']); await y.close();
-  await db.exec(`update docs set data=jsonb_set(data,'{settings,web,texts}','{"about":"Hallo <b>du</b>\\n\\nZweiter Absatz","s":{"s1":"Viel Spin"}}') where col='meta'`);
+  await db.exec(`update docs set data=jsonb_set(data,'{settings,web,texts}','{"about":"Hallo <b>du</b>\\n\\n## Titel **x**\\nEin **fetter** und *kursiver <i>* Text, 2 * 3 * 4\\n- eins\\n- zwei","s":{"s1":"Viel Spin"}}') where col='meta'`);
   const a = await site('', { width: 360, height: 800 }), p = a.page; await p.fill('#i-d-vor', 'Anna');
   await p.click('text=Saiten'); await p.waitForSelector('.strs'); assert.match(await p.innerText('.strs'), /Viel Spin/); assert.ok(await wide(p));
   await p.click('#nav >> text=Über'); await p.waitForSelector('.wide'); assert.match(await p.innerText('.wide'), /<b>du<\/b>/); assert.equal(await p.locator('.wide p').count(), 2);
+  assert.deepEqual(await p.locator('.wide').evaluate(e => [...e.querySelectorAll('h3,strong,em,li,i,b')].map(x => x.tagName + ':' + x.textContent)), ['H3:Titel x', 'STRONG:x', 'STRONG:fetter', 'EM:kursiver <i>', 'LI:eins', 'LI:zwei']);
   assert.ok(await p.evaluate(() => { const n = document.querySelector('#nav'); return n.scrollWidth <= n.clientWidth; }), 'alle Tabs passen auf ein schmales Handy');
   await p.click('#nav >> text=Auftrag'); await p.waitForSelector('#i-d-vor'); assert.equal(await p.inputValue('#i-d-vor'), 'Anna'); await a.close();
 });
@@ -127,7 +128,16 @@ test('Eigene Saite eines Online-Auftrags landet nicht in den Stammdaten', async 
 test('Auftragsbuch: Texte der Webseite, Entwurf übersteht einen eingehenden Auftrag', async () => {
   const app = await openApp({ rows: dbRows() }); await app.act('go', 'online'); await app.act('webTab', 'seiten');
   await app.page.fill('#wt-about', 'Meine Geschichte'); await app.ev(() => render()); assert.equal(await app.page.inputValue('#wt-about'), 'Meine Geschichte');
-  await app.page.fill('#wt-s_s1', 'Viel Spin'); await app.page.click('[data-submit=webTexts] button'); await app.saved();
+  await app.page.fill('#wt-s_s1', 'Viel Spin'); await app.page.click('[data-submit=webTexts] button.primary'); await app.saved();
   const w = (await app.db()).find(x => x.col === 'meta').data.settings.web; assert.deepEqual(w.texts, { intro: '', about: 'Meine Geschichte', s: { s1: 'Viel Spin' } });
   assert.equal(w.active, false); await app.close();
+});
+test('Auftragsbuch: Formatierknöpfe setzen und entfernen, Vorschau zeigt das Ergebnis', async () => {
+  const app = await openApp({ rows: dbRows(), viewport: { width: 375, height: 800 } }), p = app.page; await app.act('go', 'online'); await app.act('webTab', 'seiten');
+  const pick = (a, b) => p.evaluate(([a, b]) => { const t = document.querySelector('#wt-about'); t.focus(); t.setSelectionRange(a, b); }, [a, b]), val = () => p.inputValue('#wt-about');
+  await p.fill('#wt-about', 'Ich spiele gerne'); await pick(4, 11); await app.act('webFmt', 'b|about'); assert.equal(await val(), 'Ich **spiele** gerne');
+  assert.equal(await p.innerText('#wp-about strong'), 'spiele'); await app.act('webFmt', 'i|about'); assert.equal(await val(), 'Ich ***spiele*** gerne'); assert.equal(await p.innerText('#wp-about em'), 'spiele');
+  await app.act('webFmt', 'i|about'); await app.act('webFmt', 'b|about'); assert.equal(await val(), 'Ich spiele gerne');
+  await app.act('webFmt', 'l|about'); assert.equal(await val(), '- Ich spiele gerne'); await app.act('webFmt', 'l|about'); await app.act('webFmt', 'h|about'); assert.equal(await p.innerText('#wp-about h3'), 'Ich spiele gerne');
+  assert.equal(await app.ev(() => ui.webT.about), '## Ich spiele gerne'); assert.ok(await app.ev(() => document.documentElement.scrollWidth <= innerWidth)); await app.close();
 });

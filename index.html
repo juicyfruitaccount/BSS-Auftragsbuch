@@ -195,6 +195,7 @@ body.noapp .fab{display:none}
 .wcal .own{border:2px solid var(--court)}.wcal .sel{background:var(--court);color:var(--court-ink)}.wcal .sel small{color:inherit}.wcal button:disabled{opacity:.45;cursor:default}
 .wstep{display:flex;align-items:center;gap:8px}.wstep b{font-family:var(--f-display);font-size:1.9rem;min-width:44px;text-align:center}.wstep .btn{min-width:46px;min-height:46px;font-size:1.3rem}
 .wweek{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.wweek label{text-align:center;font-size:.85rem;font-weight:600}.wweek input{padding:8px 2px;text-align:center}
+.wtxt{display:grid;gap:6px}.wbar{display:flex;gap:6px;flex-wrap:wrap}.wbar .btn{min-width:42px}.wprev{overflow-wrap:anywhere}.wprev:not(:empty){background:var(--surface-2);border-radius:8px;padding:10px 12px}.wprev p,.wprev ul,.wprev h3{margin:6px 0 0}.wprev ul{padding-left:20px}
 .witem{display:flex;gap:10px;align-items:center;min-height:44px;border-bottom:1px solid var(--line);cursor:pointer}.witem span{flex:1}.witem input{width:20px;height:20px;min-height:0;accent-color:var(--court)}
 .fab{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:8;background:var(--ball);color:var(--ball-ink);border:0;border-radius:999px;padding:14px 20px;font-family:var(--f-display);font-weight:700;font-size:1.15rem;letter-spacing:.02em;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer}
 @media (min-width:760px){.fab{display:none}}
@@ -1209,8 +1210,14 @@ einst(){const w=webCfg();return `<form class="panel" data-submit="webSettings"><
 /* Texte der öffentlichen Seiten. Entwürfe bleiben in ui.webT, damit ein eingehender Auftrag nichts Getipptes löscht. */
 const webTxt=()=>{const t=webCfg().texts||{};return{intro:t.intro||'',about:t.about||'',s:t.s||{}}};
 const webStrs=()=>S.strings.filter(x=>num(x.price)>0).sort((a,b)=>a.name.localeCompare(b.name,'de'));
-vWeb.seiten=()=>{const t=webTxt(),d=ui.webT||{},f=(id,l,v,max,ph,h)=>`<label class="f"><span>${l}</span><textarea id="wt-${esc(id)}" data-input="webText" data-id="${esc(id)}" maxlength="${max}" placeholder="${esc(ph)}" style="min-height:${h}px">${esc(d[id]??v)}</textarea></label>`;
-  return `<form data-submit="webTexts" style="display:grid;gap:16px"><p class="hint" style="margin:0">Diese Texte erscheinen auf deiner Webseite. Eine leere Zeile beginnt einen neuen Absatz.</p>
+/* Einfache Formatierung: **fett**, *kursiv*, «## Titel», «- Aufzählung». Zuerst wird alles unschädlich gemacht, dann formatiert. */
+function webMd(t){const inl=x=>esc(x).replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g,'<strong>$1</strong>').replace(/\*(?=[^\s*])([^*]*?)(?<=[^\s*])\*/g,'<em>$1</em>');let h='',p=[],l=[];
+  const end=()=>{if(p.length)h+=`<p>${p.join('<br>')}</p>`;if(l.length)h+=`<ul>${l.map(x=>`<li>${x}</li>`).join('')}</ul>`;p=[];l=[]};
+  String(t).split(/\r?\n/).forEach(z=>{z=z.trim();let m;if(!z)end();else if(m=/^#{1,3}\s+(.+)$/.exec(z)){end();h+=`<h3>${inl(m[1])}</h3>`}else if(m=/^[-•]\s+(.+)$/.exec(z)){if(p.length)end();l.push(inl(m[1]))}else{if(l.length)end();p.push(inl(z))}});end();return h}
+const webBar=id=>`<div class="wbar" role="group" aria-label="Formatierung">${[['b','<b>F</b>','Fett'],['i','<i>K</i>','Kursiv'],['h','Titel','Zwischentitel'],['l','• Liste','Aufzählung']].map(([k,l,t])=>`<button type="button" class="btn sm" data-act="webFmt" data-id="${k}|${esc(id)}" title="${t}" aria-label="${t}">${l}</button>`).join('')}</div>`;
+const webPrev=v=>v.trim()?`<span class="hint">Vorschau</span>${webMd(v)}`:'';
+vWeb.seiten=()=>{const t=webTxt(),d=ui.webT||{},f=(id,l,v,max,ph,h)=>`<div class="wtxt"><label class="hint" for="wt-${esc(id)}"><b>${l}</b></label>${webBar(id)}<textarea id="wt-${esc(id)}" data-input="webText" data-id="${esc(id)}" maxlength="${max}" placeholder="${esc(ph)}" style="min-height:${h}px">${esc(d[id]??v)}</textarea><div class="wprev" id="wp-${esc(id)}">${webPrev(d[id]??v)}</div></div>`;
+  return `<form data-submit="webTexts" style="display:grid;gap:16px"><p class="hint" style="margin:0">Diese Texte erscheinen auf deiner Webseite. Eine leere Zeile beginnt einen neuen Absatz. Zum Formatieren Text markieren und auf einen Knopf tippen. Die Sternchen im Textfeld sind auf der Webseite nicht sichtbar.</p>
   <div class="panel"><h3>Über tennisandmore.ch</h3>${f('about','Dein Text',t.about,8000,'Wer bin ich? Seit wann bespanne ich Schläger? Womit arbeite ich? Was ist mir wichtig? Warum mache ich das gerne?',240)}<p class="hint" style="margin:0">Solange hier nichts steht, ist die Seite auf der Webseite nicht sichtbar.</p></div>
   <div class="panel"><h3>Saiten</h3>${f('intro','Einleitung (freiwillig)',t.intro,2000,'z.B. wie du bei der Auswahl hilfst',90)}
   ${webStrs().map(x=>f('s_'+x.id,esc(x.name)+(x.gauge?`, ${esc(x.gauge)} mm`:'')+(webCfg().off[x.id]?' (online ausgeblendet)':''),t.s[x.id]||'',2000,'Für wen eignet sich diese Saite? Wie spielt sie sich?',90)).join('')||'<p class="hint">Noch keine Saiten mit Preis in den Stammdaten.</p>'}</div>
@@ -1228,6 +1235,17 @@ function webMarkSent(id){const o=WEB.find(x=>x.id===id);if(!o)return;
 let returnToOrder=false;
 const A={
   go(v){ui.view=v;render();scrollTo(0,0)},
+  webFmt(v){const[k,id]=v.split(/\|(.*)/),t=document.getElementById('wt-'+id);if(!t)return;let a=t.selectionStart,b=t.selectionEnd,x=t.value;
+    if(k==='h'||k==='l'){a=x.lastIndexOf('\n',a-1)+1;const e=x.indexOf('\n',b);b=e<0?x.length:e}
+    else{while(a<b&&/\s/.test(x[a]))a++;while(b>a&&/\s/.test(x[b-1]))b--}
+    let s=x.slice(a,b),n;const lines=f=>s.split('\n').map(z=>z.trim()?f(z):z).join('\n');
+    if(k==='h')n=s.trim()?lines(z=>/^#+\s/.test(z)?z.replace(/^#+\s+/,''):'## '+z):'## Titel';
+    else if(k==='l')n=s.trim()?lines(z=>/^-\s/.test(z)?z.slice(2):'- '+z):'- Punkt';
+    else{const m=k==='b'?'**':'*';if(!s)n=m+(k==='b'?'fetter Text':'kursiver Text')+m;
+      else{const on=k==='b'?/^\*\*[^]+\*\*$/:/^(\*[^*][^]*[^*]\*|\*\*\*[^]+\*\*\*)$/;n=lines(z=>on.test(z)?z.slice(m.length,-m.length):m+z+m)}}
+    t.focus();t.setSelectionRange(a,b);let ok=false;try{ok=document.execCommand('insertText',false,n)}catch(e){}
+    if(!ok||t.value.slice(a,a+n.length)!==n){t.value=x.slice(0,a)+n+x.slice(b);t.dispatchEvent(new Event('input',{bubbles:true}))}
+    t.setSelectionRange(a,a+n.length)},
   webTab(v){ui.webV=v;render()},
   webDay(d){ui.webD=d;render()},
   webMon(v){const[y,m]=(ui.webM||today().slice(0,7)).split('-').map(Number);ui.webM=iso(new Date(y,m-1+ +v,1)).slice(0,7);render()},
@@ -1447,7 +1465,7 @@ document.addEventListener('input',e=>{const t=e.target,k=t.dataset.input;
   if(k==='q'||k==='cq'||k==='pq'){ui[k]=t.value;const pos=t.selectionStart;render();const n=$('#'+k);n.focus();n.setSelectionRange(pos,pos);return}
   if(k==='qsearch'){Q.name=t.value;$('#q-sugg').innerHTML=qSuggest(t.value);return}
   if(k==='disc'){draft.dVal=t.value;$('#ck-sum').innerHTML=sumHtml();document.querySelectorAll('[data-act="dQuick"]').forEach(b=>b.setAttribute('aria-pressed',draft.dType==='pct'&&num(t.value)===+b.dataset.id));return}
-  if(k==='webText'){(ui.webT=ui.webT||{})[t.dataset.id]=t.value;return}
+  if(k==='webText'){(ui.webT=ui.webT||{})[t.dataset.id]=t.value;const p=document.getElementById('wp-'+t.dataset.id);if(p)p.innerHTML=webPrev(t.value);return}
   if(k==='priceTouch'){priceTouched=true;updateOrderTotal();return}
   if(k==='orderSum'){updateOrderTotal();return}
   if(t.id==='o-main'||t.id==='o-cross')refreshOrderPrice()});
