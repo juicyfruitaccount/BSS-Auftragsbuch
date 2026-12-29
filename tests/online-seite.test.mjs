@@ -89,6 +89,17 @@ test('Seiten: ohne Skript keine Tabs, mit Skript Saiten und Über, Eingaben blei
   assert.ok(await p.evaluate(() => { const n = document.querySelector('#nav'); return n.scrollWidth <= n.clientWidth; }), 'alle Tabs passen auf ein schmales Handy');
   await p.click('#nav >> text=Auftrag'); await p.waitForSelector('#i-d-vor'); assert.equal(await p.inputValue('#i-d-vor'), 'Anna'); await a.close();
 });
+test('Handy: Auswahlfelder bleiben bei einer Auswahl bestehen und öffnen sich nicht nochmals', async () => {
+  const a = await site(), p = a.page; await p.fill('#i-d-vor', 'A'); await p.fill('#i-d-nach', 'B'); await p.fill('#i-d-tel', '0795550123'); await a.next();
+  await p.click('[data-a=addsvc][data-v=over]'); await a.next(); assert.ok(await p.locator('.e').count() >= 4);
+  for (const [id, v] of [['model', '__other'], ['main', 'own'], ['cross', 's1'], ['svc-0-v', 'm1']]) {
+    const el = await p.$('#i-d-r-0-' + id); await p.evaluate(() => { window.refocus = 0; document.activeElement.blur(); document.addEventListener('focusin', () => window.refocus++); });
+    await el.evaluate((e, v) => { e.value = v; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); }, v); await p.waitForTimeout(50);
+    assert.ok(await el.evaluate(e => e.isConnected), id + ' darf nicht ersetzt werden'); assert.equal(await p.evaluate(() => window.refocus), 0); assert.equal(await el.getAttribute('aria-invalid'), null);
+  }
+  assert.ok(await p.isVisible('#i-d-r-0-other')); assert.ok(await p.isVisible('#i-d-r-0-mainOwn')); assert.equal(await p.isVisible('#i-d-r-0-crossOwn'), false);
+  await p.selectOption('#i-d-r-0-main', 's1'); assert.equal(await p.isVisible('#i-d-r-0-mainOwn'), false); assert.match(await p.innerText('.tot'), /CHF/); await a.close();
+});
 test('Seiten: eigene Titel, leere Felder fallen auf den Standard zurück', async () => {
   await db.exec(`update docs set data=jsonb_set(data,'{settings,web,texts,t}','{"saiten":{"m":"Meine <i>Saiten","h":"Welche Saite passt?","s":""},"ueber":{"h":" "},"auftrag":{"h":"Schläger bespannen"}}') where col='meta'`);
   const a = await site('#saiten'), p = a.page; await p.waitForSelector('.strs'); assert.deepEqual([await p.innerText('#ti'), await p.innerText('#su')], ['Welche Saite passt?', '']);

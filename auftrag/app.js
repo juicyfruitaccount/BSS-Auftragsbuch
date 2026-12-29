@@ -46,15 +46,17 @@ const opt=(v,l,c)=>`<option value="${E(v)}" ${v===c?'selected':''}>${E(l)}</opti
 const opts=(l,c)=>opt('','Bitte wählen',c)+(l==='strings'?opt('own','Eigene Saite mitbringen',c):'')+C[l].map(x=>opt(x.id,`${sLab(x)} · ${chf(x.price)}`,c)).join('');
 const sel=(p,l,o)=>`<label class="f"><span>${l}</span><select id="${pid(p)}" data-b="${p}" ${inv(p)}>${o}</select>${er(p)}</label>`;
 const ro=l=>`<label class="f"><span>${l}</span><input readonly value="${SAME}"></label>`;
+/* Zusatzfeld, das nur bei einer bestimmten Auswahl sichtbar ist. Wird ein- und ausgeblendet statt neu gezeichnet. */
+const when=(p,v,h)=>`<div data-when="${p}" data-is="${v}" ${get(p)===v?'':'hidden'}>${h}</div>`;
 const nav=(b,n)=>`<div class="nav">${b?`<button class="b" data-a="back">Zurück</button>`:'<span></span>'}<button class="b p" data-a="next">${n}</button></div>`;
 const kgx='inputmode="decimal" autocomplete="off" maxlength="5" placeholder="z.B. 23"',ownx='placeholder="Marke und Modell, freiwillig" autocomplete="off" maxlength="80"';
 function mOpts(c){const g={};C.models.forEach(([b,m])=>(g[b]=g[b]||[]).push(b+' '+m));return opt('','Keine Angabe',c)+Object.entries(g).map(([b,m])=>`<optgroup label="${E(b)}">${m.map(x=>opt(x,x,c)).join('')}</optgroup>`).join('')+opt(OTHER,'Anderes Modell',c)}
 const spec=r=>`${sName(r,'main')||'Saite offen'}${r.kgM?`, ${r.kgM} kg`:''}`;
 function rForm(i){const r=S.d.r[i],p=`d.r.${i}.`,m=S.d.r.length>1,ks=Object.keys(GR).filter(k=>C[k].length&&!r.svc.some(x=>x.k===k));return `<div class="${m?'rk':'g'}">${m?`<div class="row sp"><h3>Schläger ${i+1}</h3><button class="b t" data-a="delr" data-v="${i}">Entfernen</button></div>`:''}
-${sel(p+'model','Schlägermodell (freiwillig)',mOpts(r.model))}${r.model===OTHER?inp(p+'other','Welches Modell?','placeholder="Marke und Modell" autocomplete="off" maxlength="80"'):''}
-<div class="pair">${sel(p+'main','Saite längs',opts('strings',r.main))}${inp(p+'kgM','Härte längs (kg)',kgx)}</div>${r.main==='own'?inp(p+'mainOwn','Welche Saite bringst du mit?',ownx):''}
+${sel(p+'model','Schlägermodell (freiwillig)',mOpts(r.model))}${when(p+'model',OTHER,inp(p+'other','Welches Modell?','placeholder="Marke und Modell" autocomplete="off" maxlength="80"'))}
+<div class="pair">${sel(p+'main','Saite längs',opts('strings',r.main))}${inp(p+'kgM','Härte längs (kg)',kgx)}</div>${when(p+'main','own',inp(p+'mainOwn','Welche Saite bringst du mit?',ownx))}
 <label class="c"><input type="checkbox" id="${pid(p+'same')}" data-b="${p}same" ${r.same?'checked':''}>Quer gleich wie längs</label>
-<div class="pair ${r.same?'eq':''}">${r.same?ro('Saite quer')+ro('Härte quer (kg)'):sel(p+'cross','Saite quer',opts('strings',r.cross))+inp(p+'kgC','Härte quer (kg)',kgx)}</div>${!r.same&&r.cross==='own'?inp(p+'crossOwn','Welche Saite bringst du für quer mit?',ownx):''}
+<div class="pair ${r.same?'eq':''}">${r.same?ro('Saite quer')+ro('Härte quer (kg)'):sel(p+'cross','Saite quer',opts('strings',r.cross))+inp(p+'kgC','Härte quer (kg)',kgx)}</div>${r.same?'':when(p+'cross','own',inp(p+'crossOwn','Welche Saite bringst du für quer mit?',ownx))}
 ${r.svc.length||ks.length?'<h3>Weitere Dienstleistungen</h3>':''}${r.svc.map((x,j)=>`<div class="svc">${sel(p+`svc.${j}.v`,GR[x.k],opts(x.k,x.v))}<button class="x" data-a="delsvc" data-v="${j}" aria-label="${GR[x.k]} entfernen">×</button></div>`).join('')}
 <div class="row">${ks.map(k=>`<button class="b" data-a="addsvc" data-v="${k}">+ ${GR[k]}</button>`).join('')}</div></div>`}
 const STEP={
@@ -123,7 +125,10 @@ const A={
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)A[b.dataset.a](b.dataset.v)});
 document.addEventListener('input',e=>{const t=e.target;if(t.id==='agree'){agree=t.checked;delete err.agree;return}const b=t.dataset.b;if(!b)return;
   const k=b.split('.'),l=k.pop();let o=S;k.forEach(x=>o=o[x]);o[l]=t.type==='checkbox'?t.checked:t.value;delete err[b];
-  if(t.tagName==='SELECT'||t.type==='checkbox')draw();else{save();if($('#side'))$('#side').innerHTML=side()}});
+  if(t.type==='checkbox')return draw();
+  // Auswahlfelder nie neu zeichnen: Auf dem Handy würde sich die Liste sonst gleich nochmals öffnen.
+  if(t.tagName==='SELECT'){t.removeAttribute('aria-invalid');t.closest('label')?.querySelector('.e')?.remove();document.querySelectorAll('[data-when]').forEach(w=>{if(w.dataset.when===b)w.hidden=t.value!==w.dataset.is})}
+  save();if($('#side'))$('#side').innerHTML=side()});
 /* Seiten im weissen Banner. Texte und Saiten kommen aus dem Auftragsbuch (web_pages). */
 let P=null,run=0;
 /* Menüname, Titel, Untertitel. Eigene Angaben aus dem Auftragsbuch haben Vorrang. */
