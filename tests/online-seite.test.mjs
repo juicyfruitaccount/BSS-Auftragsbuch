@@ -25,7 +25,7 @@ before(async () => {
     create table public.docs(owner uuid,col text,id text,data jsonb,updated_at timestamptz,primary key(owner,col,id)); alter table public.docs enable row level security;`);
   await db.exec(await readFile(path.join(ROOT, 'supabase/online-auftraege.sql'), 'utf8'));
   const web = { active: true, week: { 0: 4, 1: 4, 2: 4, 3: 4, 4: 4, 5: 4, 6: 4 }, day: {}, min: 1, mail: 'info@example.ch', cond: 'Bezahlung per TWINT.', off: {} };
-  for (const r of [...dbRows({ settings: { web } }), { col: 'materials', id: 'm9', data: { id: 'm9', name: 'Griff', cat: 'Griffband', price: 16 } }, { col: 'strings', id: 'sx', data: { id: 'sx', name: '<img src=x onerror=boom()>', price: 30 } }])
+  for (const r of [...dbRows({ settings: { web, address: 'Teststrasse 1\n5442 Fislisbach\nTel. 079 555 01 23' } }), { col: 'materials', id: 'm9', data: { id: 'm9', name: 'Griff', cat: 'Griffband', price: 16 } }, { col: 'strings', id: 'sx', data: { id: 'sx', name: '<img src=x onerror=boom()>', price: 30 } }])
     await db.query('insert into docs values($1,$2,$3,$4,now())', [ME, r.col, r.id, r.data]);
 });
 after(() => browser.close());
@@ -124,6 +124,11 @@ test('Kapazität 1 pro Tag: zwei Schläger sind mit genug Vorlauf buchbar', asyn
   if (D[1].slice(0, 7) === D[2].slice(0, 7)) assert.ok(await (await pick(D[1])).isDisabled(), 'ein Tag reicht nicht für zwei Schläger');
   await (await pick(D[2])).click(); await a.next(); await p.selectOption('#i-d-pay', { label: 'Bar bei der Abholung' }); await p.click('[data-a=send]'); await p.waitForSelector('text=Jetzt fehlt nur noch');
   assert.deepEqual((await row('web'))[0].plan, [D[1], D[2]]); await a.close();
+});
+test('Telefonnummer der Quittung bleibt auch ohne neues Skript unsichtbar', async () => {
+  const def = (await db.query(`select pg_get_functiondef('bss_private.no_phone(text)'::regprocedure) d`)).rows[0].d;
+  await db.exec(`create or replace function bss_private.no_phone(v text) returns text language sql immutable as $$ select v $$`);
+  const a = await site(); assert.equal(await a.page.innerText('#fo'), 'BSS Test, Teststrasse 1, 5442 Fislisbach'); await a.close(); await db.exec(def);
 });
 test('Falscher Link und ausgeschaltete Seite zeigen eine klare Meldung', async () => {
   const a = await site('#b=' + '0'.repeat(32)); assert.match(await a.page.innerText('main'), /gibt es nicht mehr/); await a.close();
