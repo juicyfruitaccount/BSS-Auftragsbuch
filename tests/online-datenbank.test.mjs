@@ -62,6 +62,11 @@ test('Angebot: nur Artikel mit Preis, keine Kundendaten', async () => {
   assert.equal(c.days[add(3)], 4);
   assert.doesNotMatch(JSON.stringify(c), /Geheim|079 111/);
 });
+test('Telefonnummer der Quittung erscheint nicht auf der Webseite', async () => {
+  for (const [a, b] of [['Teststrasse 15\n5442 Ort\n079 555 01 23', 'Teststrasse 15\n5442 Ort'], ['Teststrasse 15\nTel. +41 79 555 01 23\n5442 Ort', 'Teststrasse 15\n5442 Ort'], ['Weg 100, 5442 Ort, Telefon: 056/555.01.23', 'Weg 100, 5442 Ort'], ['Weg 1\n5442 Ort', 'Weg 1\n5442 Ort'], ['', '']]) {
+    await put('meta', 'app', { settings: { name: 'BSS', address: a, labor: 25, web: WEB() }, nextNo: 7 }); assert.equal((await call('web_catalog')).address, b, a);
+  }
+});
 test('Ausgeschaltet: kein Angebot und keine Aufträge', async () => {
   await settings({ ...WEB(), active: false });
   assert.equal((await call('web_catalog')).active, false);

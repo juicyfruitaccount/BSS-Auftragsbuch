@@ -105,7 +105,7 @@ function check(n){const d=S.d;err={};
 let T='',O=null,agree=false;
 const cond=o=>`<div class="box"><b>Konditionen</b><ul><li>Arbeit ${chf(o.r[0].labor)} pro Schläger, dazu Saite und Griffband gemäss Preisliste</li><li>Bei zwei verschiedenen Saiten zählt der Mittelwert beider Preise</li><li>Bei einer eigenen Saite entfällt ihr Preis</li></ul>${o.cond?`<p style="white-space:pre-line">${E(o.cond)}</p>`:''}</div>`;
 function vConfirm(){const o=O;let b;
-  if(o.st==='best')b=`<h2>Auftrag Nr. ${o.no} ist bestätigt</h2><p>Danke, ${E(o.vor)}. Bitte bring ${plur(o.r.length)} am <b>${fd(o.bring)}</b> vorbei:</p><p><b>${E(o.name)}</b><br>${E(o.address).replace(/\n|&#10;/g,'<br>')}</p><p>Abholbereit am <b>${fd(o.hol)}</b>.${o.pay==='twint'?' Für die Bezahlung im Voraus erhältst du eine TWINT-Anfrage.':''}</p><div class="box">${sumOrder(o)}</div>`;
+  if(o.st==='best')b=`<h2>Auftrag Nr. ${o.no} ist bestätigt</h2><p>Danke, ${E(o.vor)}. Bitte bring ${plur(o.r.length)} am <b>${fd(o.bring)}</b> vorbei:</p><p><b>${E(o.name)}</b><br>${E(addr(o.address)).replace(/\n|&#10;/g,'<br>')}</p><p>Abholbereit am <b>${fd(o.hol)}</b>.${o.pay==='twint'?' Für die Bezahlung im Voraus erhältst du eine TWINT-Anfrage.':''}</p><div class="box">${sumOrder(o)}</div>`;
   else if(o.st==='abgelehnt')b=`<h2>Auftrag Nr. ${o.no} wurde abgelehnt</h2><p>Der Auftrag wird nicht ausgeführt.</p><div><a class="b p lk" href="./">Neuen Auftrag erfassen</a></div>`;
   else b=`<h2>Auftrag Nr. ${o.no}</h2><div class="box">${sumOrder(o)}</div>${cond(o)}<label class="c"><input type="checkbox" id="agree" ${agree?'checked':''}>Ich bin mit den Konditionen einverstanden</label>${er('agree')}${fail?`<p class="err" role="alert">${E(fail)}</p>`:''}<button class="b p" data-a="yes" ${busy?'disabled':''}>${busy?'Einen Moment…':'Auftrag verbindlich bestätigen'}</button><button class="b t" data-a="no" ${busy?'disabled':''}>Das stimmt nicht, Auftrag ablehnen</button>`;
   return `<div class="narrow g">${b}</div>`}
@@ -154,7 +154,9 @@ function para(t){const inl=x=>E(x).replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g,'<stron
 const toOrder=()=>`<div><a class="b p lk" href="#auftrag">${E(tt('#auftrag',0))}</a></div>`;
 const vSaiten=()=>`<div class="g">${P.intro?`<div class="card g">${para(P.intro)}</div>`:''}<div class="strs">${P.strings.map(x=>`<article class="card"><h2>${E(x.name)}</h2><p class="h">${E([x.type,x.gauge?x.gauge+' mm':''].filter(Boolean).join(' · '))}</p>${para(x.text)}<p class="pr">${chf(x.price)}</p></article>`).join('')}</div><p class="h">Preise pro Schläger für die Saite, dazu kommt die Arbeit.</p>${toOrder()}</div>`;
 const vUeber=()=>`<div class="narrow wide g">${para(P.about)}${toOrder()}</div>`;
-function foot(x){$('#fo').textContent=[x.name,(x.address||'').replace(/\n/g,', ')].filter(Boolean).join(', ');$('#dsmail').textContent=mail(x.mail)?' an '+x.mail:''}
+// Telefonnummern aus der Quittungsadresse nie anzeigen
+const addr=a=>String(a||'').replace(/[ \t,;·|]*(?:(?:tel|telefon|mobile?|natel|handy|phone)[.: \t]*)?(?:\+|\b00?)\d[\d ()\/.'-]{7,}\d/gi,'').split(/\r?\n/).map(z=>z.trim()).filter(Boolean).join('\n');
+function foot(x){$('#fo').textContent=[x.name,addr(x.address).replace(/\n/g,', ')].filter(Boolean).join(', ');$('#dsmail').textContent=mail(x.mail)?' an '+x.mail:''}
 async function boot(){const me=++run,h=location.hash,m=/^#(?:b=)?([0-9a-f]{32}|[2-9a-km-np-z]{12})$/.exec(h);T=m?m[1]:'';err={};fail='';busy=false;agree=false;view=()=>'<p>Wird geladen…</p>';
   if(T){$('#ti').textContent='Auftrag bestätigen';$('#su').textContent='Bitte prüfe deine Angaben und bestätige den Auftrag.'}else if(P&&(!isPage(h)||has(h)))head(isPage(h)?h:'#auftrag');draw();
   if(!P)try{P=await rpc('web_pages')}catch(e){P=null}

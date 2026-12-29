@@ -102,9 +102,15 @@ set search_path = '' as $$
   select string_agg(substr('23456789abcdefghijkmnpqrstuvwxyz', (get_byte(u, i) & 31) + 1, 1), '')
     from (select uuid_send(gen_random_uuid()) u) x, unnest(array[0,1,2,3,4,5,10,11,12,13,14,15]) i $$;
 
+-- Telefonnummern aus der Adresse entfernen: Sie steht auf der Quittung, soll aber nicht auf die Webseite
+create or replace function bss_private.no_phone(v text) returns text language sql immutable
+set search_path = '' as $$
+  select trim(E' \t\r\n,;' from regexp_replace(regexp_replace(coalesce(v, ''),
+    '[ \t,;·|]*((tel|telefon|mobile?|natel|handy|phone)[.: \t]*)?(\+|00|\m0)[0-9][0-9 ()/.''-]{7,}[0-9]', '', 'gi'), '(\r?\n)[ \t]*(\r?\n)+', E'\n', 'g')) $$;
+
 create or replace function bss_private.meta() returns jsonb language sql stable security definer
 set search_path = '' as $$
-  select coalesce((select data->'settings' from public.docs
+  select coalesce((select data->'settings' || jsonb_build_object('address', bss_private.no_phone(data->'settings'->>'address')) from public.docs
                     where owner = (select owner from bss_private.web_owner) and col = 'meta' and id = 'app'), '{}'::jsonb) $$;
 
 -- Plätze an einem Tag: einzelner Tag vor Wochenplan, sonst 0
