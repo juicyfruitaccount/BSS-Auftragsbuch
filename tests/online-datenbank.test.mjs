@@ -178,3 +178,13 @@ test('E-Mail bei neuem Auftrag: ohne Kundendaten, Fehler blockieren den Auftrag 
   await assert.rejects(anon(`select bss_private.web_mail('a','b')`), /permission denied/);
   await db.exec('drop table net.sent'); assert.ok((await call('web_submit', P())).no > no);
 });
+
+test('Seiten: Texte und Saiten sind öffentlich, sonst nichts', async () => {
+  await db.exec(await readFile(new URL('../supabase/online-seiten.sql', import.meta.url), 'utf8'));
+  await put('customers', 'c1', { id: 'c1', name: 'Geheim Person' });
+  await settings({ ...WEB(), active: false, off: { s2: true }, texts: { intro: 'Hallo', about: 'Ich', s: { s1: 'Viel Spin', s2: 'versteckt' } } });
+  const p = await call('web_pages');
+  assert.deepEqual(p.strings, [{ name: 'Babolat RPM Blast', gauge: '1.25', type: null, price: 22, text: 'Viel Spin' }]);
+  assert.deepEqual([p.intro, p.about], ['Hallo', 'Ich']); assert.doesNotMatch(JSON.stringify(p), /Geheim|versteckt/);
+  await settings(WEB()); assert.equal((await call('web_pages')).about, '');
+});

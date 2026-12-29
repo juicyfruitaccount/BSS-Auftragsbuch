@@ -77,6 +77,17 @@ test('Kunde erfasst zwei Schläger, bestätigt über den Link, Auftrag steht im 
   await b.close();
   const o = await row('orders'); assert.equal(o.length, 2); assert.equal(o[1].main, 'Eigene Saite (Naturdarm)');
 });
+test('Seiten: ohne Skript keine Tabs, mit Skript Saiten und Über, Eingaben bleiben erhalten', async () => {
+  const x = await site(); assert.equal(await x.page.isVisible('#nav'), false); await x.close();
+  await db.exec(await readFile(path.join(ROOT, 'supabase/online-seiten.sql'), 'utf8'));
+  const y = await site(); assert.deepEqual(await y.page.locator('#nav a').allInnerTexts(), ['Auftrag erfassen', 'Saiten']); await y.close();
+  await db.exec(`update docs set data=jsonb_set(data,'{settings,web,texts}','{"about":"Hallo <b>du</b>\\n\\nZweiter Absatz","s":{"s1":"Viel Spin"}}') where col='meta'`);
+  const a = await site('', { width: 360, height: 800 }), p = a.page; await p.fill('#i-d-vor', 'Anna');
+  await p.click('text=Saiten'); await p.waitForSelector('.strs'); assert.match(await p.innerText('.strs'), /Viel Spin/); assert.ok(await wide(p));
+  await p.click('#nav >> text=Über'); await p.waitForSelector('.wide'); assert.match(await p.innerText('.wide'), /<b>du<\/b>/); assert.equal(await p.locator('.wide p').count(), 2);
+  assert.ok(await p.evaluate(() => { const n = document.querySelector('#nav'); return n.scrollWidth <= n.clientWidth; }), 'alle Tabs passen auf ein schmales Handy');
+  await p.click('#nav >> text=Auftrag'); await p.waitForSelector('#i-d-vor'); assert.equal(await p.inputValue('#i-d-vor'), 'Anna'); await a.close();
+});
 test('Falscher Link und ausgeschaltete Seite zeigen eine klare Meldung', async () => {
   const a = await site('#b=' + '0'.repeat(32)); assert.match(await a.page.innerText('main'), /gibt es nicht mehr/); await a.close();
   await db.exec(`update docs set data=jsonb_set(data,'{settings,web,active}','false') where col='meta'`);
@@ -112,4 +123,11 @@ test('Eigene Saite eines Online-Auftrags landet nicht in den Stammdaten', async 
   const app = await openApp({ rows: dbRows({ customers: [customer()], orders: [order({ racketId: '', racketNote: 'Völkl V1', main: 'Eigene Saite (Naturdarm)', stringPrice: 0, web: 1001, webPay: 'twint' })] }) });
   assert.match(await app.mainText(), /Online[\s\S]*TWINT im Voraus[\s\S]*Völkl V1/);
   await app.act('editOrder', 'o1'); await app.page.click('[data-submit=saveOrder] button.primary'); assert.equal(await app.ev(() => S.strings.length), 3); await app.close();
+});
+test('Auftragsbuch: Texte der Webseite, Entwurf übersteht einen eingehenden Auftrag', async () => {
+  const app = await openApp({ rows: dbRows() }); await app.act('go', 'online'); await app.act('webTab', 'seiten');
+  await app.page.fill('#wt-about', 'Meine Geschichte'); await app.ev(() => render()); assert.equal(await app.page.inputValue('#wt-about'), 'Meine Geschichte');
+  await app.page.fill('#wt-s_s1', 'Viel Spin'); await app.page.click('[data-submit=webTexts] button'); await app.saved();
+  const w = (await app.db()).find(x => x.col === 'meta').data.settings.web; assert.deepEqual(w.texts, { intro: '', about: 'Meine Geschichte', s: { s1: 'Viel Spin' } });
+  assert.equal(w.active, false); await app.close();
 });
