@@ -129,7 +129,10 @@ let P=null,run=0;
 const PAGES={'#auftrag':'Auftrag erfassen','#saiten':'Saiten','#ueber':'Über tennisandmore.ch'};
 const has=h=>h==='#auftrag'||!!P&&(h==='#saiten'?P.strings.length>0:!!P.about);
 function nav_(cur){const l=Object.keys(PAGES).filter(has),n=$('#nav');n.hidden=l.length<2;n.innerHTML=l.map(h=>`<a href="${h}" ${h===cur?'aria-current="page"':''}>${PAGES[h]}</a>`).join('')}
-const para=t=>String(t).split(/\n\s*\n/).filter(x=>x.trim()).map(x=>`<p style="white-space:pre-line">${E(x.trim())}</p>`).join('');
+/* Einfache Formatierung: **fett**, *kursiv*, «## Titel», «- Aufzählung». Zuerst wird alles unschädlich gemacht, dann formatiert. */
+function para(t){const inl=x=>E(x).replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g,'<strong>$1</strong>').replace(/\*(?=[^\s*])([^*]*?)(?<=[^\s*])\*/g,'<em>$1</em>');let h='',p=[],l=[];
+  const end=()=>{if(p.length)h+=`<p>${p.join('<br>')}</p>`;if(l.length)h+=`<ul>${l.map(x=>`<li>${x}</li>`).join('')}</ul>`;p=[];l=[]};
+  String(t).split(/\r?\n/).forEach(z=>{z=z.trim();let m;if(!z)end();else if(m=/^#{1,3}\s+(.+)$/.exec(z)){end();h+=`<h3>${inl(m[1])}</h3>`}else if(m=/^[-•]\s+(.+)$/.exec(z)){if(p.length)end();l.push(inl(m[1]))}else{if(l.length)end();p.push(inl(z))}});end();return h}
 const toOrder='<div><a class="b p lk" href="#auftrag">Auftrag erfassen</a></div>';
 const vSaiten=()=>`<div class="g">${P.intro?`<div class="card g">${para(P.intro)}</div>`:''}<div class="strs">${P.strings.map(x=>`<article class="card"><h2>${E(x.name)}</h2><p class="h">${E([x.type,x.gauge?x.gauge+' mm':''].filter(Boolean).join(' · '))}</p>${para(x.text)}<p class="pr">${chf(x.price)}</p></article>`).join('')}</div><p class="h">Preise pro Schläger für die Saite, dazu kommt die Arbeit.</p>${toOrder}</div>`;
 const vUeber=()=>`<div class="narrow wide g">${para(P.about)}${toOrder}</div>`;

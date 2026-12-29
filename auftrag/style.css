@@ -68,3 +68,4 @@ header .w{display:flex;align-items:center;justify-content:space-between;gap:6px 
 .wide{max-width:760px;margin-inline:0;font-size:17px;line-height:1.6}
 @media(max-width:640px){header .w{padding-bottom:0}#nav{width:100%;justify-content:space-between;gap:0}#nav a{font-size:14.5px;padding:8px 4px 9px;letter-spacing:-.01em}}
 @media(max-width:400px){#nav a{font-size:13.5px;padding-inline:2px}}
+.card ul,.wide ul{margin:0;padding-left:22px;display:grid;gap:5px}.wide h3{font-size:21px;margin-top:8px}
