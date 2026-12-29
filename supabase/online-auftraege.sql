@@ -173,7 +173,7 @@ begin
     return jsonb_build_object('active', false, 'name', coalesce(s->>'name', ''), 'mail', coalesce(w->>'mail', ''));
   end if;
   return jsonb_build_object(
-    'active', true, 'today', v_t,
+    'active', true, 'today', v_t, 'pays', jsonb_build_array('twint', 'hol_twint', 'hol_bar'),
     'name', coalesce(s->>'name', ''), 'address', coalesce(s->>'address', ''), 'mail', coalesce(w->>'mail', ''),
     'labor', bss_private.n(s->>'labor'), 'cond', coalesce(w->>'cond', ''), 'min', bss_private.n(w->>'min')::int,
     'strings', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', data->>'name', 'gauge', data->>'gauge', 'price', bss_private.n(data->>'price')) order by lower(data->>'name')), '[]'::jsonb)
@@ -214,7 +214,7 @@ begin
   if v_tel !~ '^\+[1-9][0-9]{8,14}$' or (v_tel like '+41%' and v_tel !~ '^\+417[0-9]{8}$') then
     perform bss_private.fail('Bitte eine gültige Handy-Nummer eingeben.'); end if;
   v_pay := p->>'pay';
-  if v_pay is null or v_pay not in ('twint', 'hol') then perform bss_private.fail('Bitte die Bezahlung wählen.'); end if;
+  if v_pay is null or v_pay not in ('twint', 'hol_twint', 'hol_bar', 'hol') then perform bss_private.fail('Bitte die Bezahlung wählen.'); end if;
   if jsonb_typeof(p->'r') is distinct from 'array' then perform bss_private.fail('Bitte mindestens einen Schläger erfassen.'); end if;
   v_n := jsonb_array_length(p->'r');
   if v_n < 1 or v_n > 10 then perform bss_private.fail('Pro Auftrag sind 1 bis 10 Schläger möglich.'); end if;
@@ -337,7 +337,7 @@ begin
   select greatest(bss_private.n(v_meta->>'nextNo')::int, coalesce(max(bss_private.n(data->>'no')::int), 0) + 1, 1) into v_no
     from public.docs where owner = v_owner and col = 'orders';
 
-  v_notes := concat_ws(' · ', 'Online-Auftrag ' || (d->>'no'), case when d->>'pay' = 'twint' then 'zahlt per TWINT im Voraus' else 'zahlt bei Abholung' end, nullif(d->>'note', ''));
+  v_notes := concat_ws(' · ', 'Online-Auftrag ' || (d->>'no'), case d->>'pay' when 'twint' then 'zahlt per TWINT im Voraus' when 'hol_twint' then 'zahlt per TWINT bei Abholung' when 'hol_bar' then 'zahlt bar bei Abholung' else 'zahlt bei Abholung' end, nullif(d->>'note', ''));
   for r in select * from jsonb_array_elements(d->'r') loop
     -- Schläger zuordnen, wenn der Kunde genau einen mit diesem Modell hat. Sonst nur als Notiz, ohne Eintrag in den Stammdaten.
     select count(*), min(k->>'id') into v_hits, v_rid from jsonb_array_elements(coalesce(v_cust->'rackets', '[]'::jsonb)) k

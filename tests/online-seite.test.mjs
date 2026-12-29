@@ -67,6 +67,7 @@ test('Kunde erfasst zwei Schläger, bestätigt über den Link, Auftrag steht im 
   assert.match(await p.locator('.cal button.n:enabled').first().innerText(), /4 frei/);
   await p.locator('.cal button.n:enabled').first().click(); assert.ok(await wide(p)); await a.next();
   await p.click('[data-a=send]'); assert.match(await p.innerText('.e'), /Bezahlung/);
+  assert.deepEqual(await p.locator('#i-d-pay option').allInnerTexts(), ['Bitte wählen', 'Per TWINT im Voraus', 'Per TWINT bei der Abholung', 'Bar bei der Abholung']);
   await p.selectOption('#i-d-pay', 'twint'); await p.click('[data-a=send]'); await p.waitForSelector('text=Jetzt fehlt nur noch');
   await a.close();
 
@@ -121,7 +122,7 @@ test('Kapazität 1 pro Tag: zwei Schläger sind mit genug Vorlauf buchbar', asyn
   await p.click(`[data-v="${D[0]}"]`); assert.match(await p.innerText('main'), new RegExp('Frühester Abholtag: .*' + D[2].slice(8) + '\\.' + D[2].slice(5, 7)));
   const pick = async d => { const m = async () => p.locator(`[data-v="${d}"]`).count(); if (!await m()) await p.click('[data-a=mon][data-v="1"]'); return p.locator(`[data-v="${d}"]`); };
   if (D[1].slice(0, 7) === D[2].slice(0, 7)) assert.ok(await (await pick(D[1])).isDisabled(), 'ein Tag reicht nicht für zwei Schläger');
-  await (await pick(D[2])).click(); await a.next(); await p.selectOption('#i-d-pay', 'hol'); await p.click('[data-a=send]'); await p.waitForSelector('text=Jetzt fehlt nur noch');
+  await (await pick(D[2])).click(); await a.next(); await p.selectOption('#i-d-pay', { label: 'Bar bei der Abholung' }); await p.click('[data-a=send]'); await p.waitForSelector('text=Jetzt fehlt nur noch');
   assert.deepEqual((await row('web'))[0].plan, [D[1], D[2]]); await a.close();
 });
 test('Falscher Link und ausgeschaltete Seite zeigen eine klare Meldung', async () => {
