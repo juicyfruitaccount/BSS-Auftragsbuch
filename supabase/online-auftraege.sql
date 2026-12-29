@@ -113,17 +113,33 @@ set search_path = '' as $$
   select least(99, bss_private.n(coalesce(web->'day'->>to_char(d, 'YYYY-MM-DD'),
                                           web->'week'->>(extract(dow from d)::int)::text, '0')))::int $$;
 
--- Belegte Plätze pro Abholtag: Aufträge im Auftragsbuch plus reservierte Online-Aufträge
+-- Belegte Plätze pro Tag: Aufträge im Auftragsbuch (planAt = geplanter Bespannungstag, sonst Abholtag)
+-- plus reservierte Online-Aufträge (plan = ein Bespannungstag pro Schläger)
 create or replace function bss_private.used(p_day date, p_except text default '') returns int language sql stable security definer
 set search_path = '' as $$
   with o as (select owner from bss_private.web_owner)
   select ((select count(*) from public.docs, o
-            where docs.owner = o.owner and col = 'orders' and data->>'dueAt' = to_char(p_day, 'YYYY-MM-DD')
+            where docs.owner = o.owner and col = 'orders' and coalesce(nullif(data->>'planAt', ''), data->>'dueAt') = to_char(p_day, 'YYYY-MM-DD')
               and coalesce(data->>'test', '') <> 'true')
-        + (select coalesce(sum(jsonb_array_length(data->'r')), 0) from public.docs, o
-            where docs.owner = o.owner and col = 'web' and data->>'hol' = to_char(p_day, 'YYYY-MM-DD')
+        + (select count(*) from public.docs, o, jsonb_array_elements(data->'r') with ordinality as x(r, i)
+            where docs.owner = o.owner and col = 'web' and coalesce(data->'plan'->>(i::int - 1), data->>'hol') = to_char(p_day, 'YYYY-MM-DD')
               and data->>'st' in ('neu', 'gesendet') and (data->>'holdUntil')::timestamptz > now()
               and docs.id <> p_except))::int $$;
+
+-- Schläger auf Tage verteilen: vom Abholtag rückwärts, damit frühe Tage für eilige Aufträge frei bleiben.
+-- Liefert einen Tag pro Schläger (früheste zuerst) oder null, wenn die Plätze nicht reichen.
+create or replace function bss_private.plan(w jsonb, p_bring date, p_hol date, p_n int, p_except text default '') returns jsonb language plpgsql stable security definer
+set search_path = '' as $$
+declare v jsonb := '[]'::jsonb; d date := p_hol; f int;
+begin
+  while d >= p_bring + bss_private.n(w->>'min')::int and jsonb_array_length(v) < p_n loop
+    f := bss_private.cap(w, d) - bss_private.used(d, p_except);
+    if d = p_hol and f < 1 then return null; end if;
+    for i in 1..least(greatest(f, 0), p_n - jsonb_array_length(v)) loop v := jsonb_build_array(to_char(d, 'YYYY-MM-DD')) || v; end loop;
+    d := d - 1;
+  end loop;
+  return case when jsonb_array_length(v) = p_n then v end;
+end $$;
 
 -- Artikel aus den Stammdaten, die online angeboten werden (Preis vorhanden, nicht ausgeblendet)
 create or replace function bss_private.item(p_kind text, p_id text) returns jsonb language sql stable security definer
@@ -182,7 +198,7 @@ declare
   v_owner uuid; s jsonb := bss_private.meta(); w jsonb; v_t date := bss_private.today();
   v_vor text; v_nach text; v_tel text; v_pay text; v_bring date; v_hol date; v_n int; v_no int; v_id text;
   r jsonb; x jsonb; it jsonb; a jsonb; b jsonb; v_rs jsonb := '[]'::jsonb; v_items jsonb; v_labor numeric; v_sp numeric; v_price numeric; v_total numeric := 0;
-  v_main text; v_cross text; v_tm numeric; v_tc numeric; v_same boolean; v_kinds text[];
+  v_plan jsonb; v_main text; v_cross text; v_tm numeric; v_tc numeric; v_same boolean; v_kinds text[];
 begin
   select owner into v_owner from bss_private.web_owner;
   w := coalesce(s->'web', '{}'::jsonb);
@@ -248,8 +264,8 @@ begin
   v_bring := bss_private.d(p->>'bring'); v_hol := bss_private.d(p->>'hol');
   if v_bring is null or v_hol is null or v_bring < v_t or v_hol > v_t + 120 or bss_private.cap(w, v_bring) = 0
      or v_hol < v_bring + bss_private.n(w->>'min')::int then perform bss_private.fail('Bitte Abgabetag und Abholtag neu wählen.'); end if;
-  if bss_private.cap(w, v_hol) - bss_private.used(v_hol) < v_n then
-    perform bss_private.fail('Am gewählten Abholtag hat es nicht mehr genug freie Plätze. Bitte wähle einen anderen Tag.'); end if;
+  v_plan := bss_private.plan(w, v_bring, v_hol, v_n);
+  if v_plan is null then perform bss_private.fail('Bis zum gewählten Abholtag hat es nicht mehr genug freie Plätze. Bitte wähle einen späteren Tag.'); end if;
 
   v_no := nextval('bss_private.web_no'); v_id := 'w' || replace(gen_random_uuid()::text, '-', '');
   insert into public.docs (owner, col, id, data, updated_at) values (v_owner, 'web', v_id, jsonb_build_object(
@@ -257,7 +273,7 @@ begin
     'createdAt', now(), 'holdUntil', now() + interval '3 days',
     'vor', v_vor, 'nach', v_nach, 'tel', v_tel, 'note', bss_private.t(p->>'note', 500), 'pay', v_pay,
     'bring', to_char(v_bring, 'YYYY-MM-DD'), 'hol', to_char(v_hol, 'YYYY-MM-DD'),
-    'r', v_rs, 'total', trim_scale(v_total), 'cond', coalesce(w->>'cond', '')), now());
+    'plan', v_plan, 'r', v_rs, 'total', trim_scale(v_total), 'cond', coalesce(w->>'cond', '')), now());
 
   -- Nicht zustande gekommene Aufträge nach 90 Tagen löschen
   delete from public.docs where owner = v_owner and col = 'web' and data->>'st' <> 'best' and (data->>'createdAt')::timestamptz < now() - interval '90 days';
@@ -275,7 +291,7 @@ begin
   if coalesce(p_tok, '') !~ '^([0-9a-f]{32}|[2-9a-km-np-z]{12})$' then return null; end if;
   select data into d from public.docs where owner = (select owner from bss_private.web_owner) and col = 'web' and data->>'tok' = p_tok;
   if d is null then return null; end if;
-  return (d - 'id' - 'tok' - 'holdUntil' - 'createdAt' - 'orderIds') || jsonb_build_object('name', coalesce(s->>'name', ''), 'address', coalesce(s->>'address', ''), 'mail', coalesce(s->'web'->>'mail', ''));
+  return (d - 'id' - 'tok' - 'holdUntil' - 'createdAt' - 'orderIds' - 'plan') || jsonb_build_object('name', coalesce(s->>'name', ''), 'address', coalesce(s->>'address', ''), 'mail', coalesce(s->'web'->>'mail', ''));
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -285,7 +301,7 @@ create or replace function public.web_answer(p_tok text, p_yes boolean) returns 
 set search_path = '' as $$
 declare
   v_owner uuid; w jsonb; d jsonb; v_id text; v_cust jsonb; v_name text; r jsonb; v_meta jsonb; v_no int; v_oid text; v_ids jsonb := '[]'::jsonb;
-  v_rid text; v_hits int; v_notes text;
+  v_rid text; v_hits int; v_notes text; v_i int := 0; v_day text;
 begin
   if coalesce(p_tok, '') !~ '^([0-9a-f]{32}|[2-9a-km-np-z]{12})$' or p_yes is null then perform bss_private.fail('Der Link ist ungültig.'); end if;
   perform pg_advisory_xact_lock(727401);
@@ -302,9 +318,10 @@ begin
 
   if bss_private.d(d->>'bring') < bss_private.today() then perform bss_private.fail('Der Abgabetag ist bereits vorbei. Bitte erfasse einen neuen Auftrag.'); end if;
   w := coalesce(bss_private.meta()->'web', '{}'::jsonb);
-  if (d->>'holdUntil')::timestamptz <= now()
-     and bss_private.cap(w, bss_private.d(d->>'hol')) - bss_private.used(bss_private.d(d->>'hol'), v_id) < jsonb_array_length(d->'r') then
-    perform bss_private.fail('Die Reservation ist abgelaufen und der Abholtag inzwischen ausgebucht. Bitte erfasse einen neuen Auftrag.'); end if;
+  if (d->>'holdUntil')::timestamptz <= now() then
+    d := d || jsonb_build_object('plan', bss_private.plan(w, bss_private.d(d->>'bring'), bss_private.d(d->>'hol'), jsonb_array_length(d->'r'), v_id));
+    if jsonb_typeof(d->'plan') = 'null' then perform bss_private.fail('Die Reservation ist abgelaufen und der Abholtag inzwischen ausgebucht. Bitte erfasse einen neuen Auftrag.'); end if;
+  end if;
 
   -- Kunde: gleiche Handynummer und gleicher Name, sonst neu anlegen
   v_name := concat(d->>'vor', ' ', d->>'nach');
@@ -326,12 +343,14 @@ begin
     select count(*), min(k->>'id') into v_hits, v_rid from jsonb_array_elements(coalesce(v_cust->'rackets', '[]'::jsonb)) k
      where r->>'model' <> '' and lower(concat(k->>'brand', ' ', k->>'model')) = lower(r->>'model');
     if v_hits <> 1 then v_rid := ''; end if;
+    v_day := d->'plan'->>v_i; v_i := v_i + 1;
     v_oid := 'o' || left(replace(gen_random_uuid()::text, '-', ''), 12);
     insert into public.docs (owner, col, id, data, updated_at) values (v_owner, 'orders', v_oid, jsonb_build_object(
       'id', v_oid, 'no', v_no, 'status', 'angenommen', 'customerId', v_cust->>'id', 'racketId', v_rid, 'racketNote', case when v_rid = '' then r->>'model' else '' end,
       'main', r->>'main', 'cross', r->>'cross', 'tMain', r->>'tMain', 'tCross', r->>'tCross', 'prestretch', '0%', 'knots', '4',
       'receivedAt', d->>'bring', 'dueAt', d->>'hol', 'labor', r->'labor', 'stringPrice', r->'stringPrice', 'items', r->'items', 'discount', null,
-      'paid', false, 'paidAt', '', 'notes', v_notes, 'web', bss_private.n(d->>'no')::int, 'webPay', d->>'pay'), now());
+      'paid', false, 'paidAt', '', 'notes', v_notes, 'web', bss_private.n(d->>'no')::int, 'webPay', d->>'pay')
+      || case when v_day <> d->>'hol' then jsonb_build_object('planAt', v_day) else '{}'::jsonb end, now());
     v_ids := v_ids || to_jsonb(v_oid); v_no := v_no + 1;
   end loop;
   if v_meta is not null then

@@ -89,13 +89,32 @@ test('Ungültige Angaben werden abgelehnt', async () => {
   assert.equal((await docs('web')).length, 0);
 });
 test('Plätze: Auftragsbuch und Reservationen zählen, voll ist voll', async () => {
-  await put('orders', 'o1', { id: 'o1', no: 1, dueAt: add(3) });
+  await settings({ ...WEB(), day: { [add(2)]: 0 } }); await put('orders', 'o1', { id: 'o1', no: 1, dueAt: add(3) });
   await put('orders', 'o2', { id: 'o2', no: 2, dueAt: add(3), test: true });
   await call('web_submit', P({ r: [R(), R()] }));
   assert.equal((await call('web_catalog')).days[add(3)], 1);
   await assert.rejects(call('web_submit', P({ r: [R(), R()] })), /freie Plätze/);
   await call('web_submit', P());
   assert.equal((await call('web_catalog')).days[add(3)], 0);
+});
+test('Mehrere Schläger verteilen sich auf mehrere Tage, wenn genug Vorlauf da ist', async () => {
+  const one = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(i => [i, 1])), days = async () => (await call('web_catalog')).days;
+  await settings({ ...WEB(), week: one, day: { [add(3)]: 0 } });
+  await assert.rejects(call('web_submit', P({ hol: add(2), r: [R(), R()] })), /späteren Tag/, 'zu wenig Vorlauf');
+  await assert.rejects(call('web_submit', P({ hol: add(3) })), /freie Plätze/, 'geschlossener Abholtag');
+  const { no } = await call('web_submit', P({ hol: add(5), r: [R(), R(), R()] })), w = (await docs('web'))[0];
+  assert.deepEqual(w.plan, [add(2), add(4), add(5)]); let d = await days(); assert.deepEqual([d[add(1)], d[add(2)], d[add(4)], d[add(5)], d[add(6)]], [1, 0, 0, 0, 1]);
+  const tok = await tokOf(no); assert.equal((await call('web_order', tok)).plan, undefined);
+  await assert.rejects(call('web_submit', P({ hol: add(5) })), /freie Plätze/);
+  await call('web_answer', tok, true); const o = await docs('orders');
+  assert.deepEqual(o.map(x => [x.planAt, x.dueAt]), [[add(2), add(5)], [add(4), add(5)], [undefined, add(5)]]);
+  d = await days(); assert.deepEqual([d[add(2)], d[add(4)], d[add(5)], d[add(6)]], [0, 0, 0, 1]);
+});
+test('Abgelaufene Reservation mit mehreren Schlägern wird neu verteilt', async () => {
+  await settings({ ...WEB(), week: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(i => [i, 1])) });
+  const { no } = await call('web_submit', P({ hol: add(5), r: [R(), R()] })); await db.exec(`update docs set data=jsonb_set(data,'{holdUntil}',to_jsonb(now()-interval '1 hour')) where col='web'`);
+  await put('orders', 'x', { id: 'x', no: 1, dueAt: add(4) }); await call('web_answer', await tokOf(no), true);
+  assert.deepEqual((await docs('orders')).filter(o => o.web).map(o => o.planAt || o.dueAt), [add(3), add(5)]);
 });
 test('Einzelner Tag hat Vorrang, geschlossene Tage fehlen', async () => {
   await settings({ ...WEB(), day: { [add(3)]: 1, [add(4)]: 0 } });
