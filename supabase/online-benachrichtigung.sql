@@ -64,7 +64,7 @@ begin
       'Total: CHF ' || to_char((d->>'total')::numeric, 'FM999990.00'),
       'Bringt: ' || to_char((d->>'bring')::date, 'DD.MM.YYYY'),
       'Holt ab: ' || to_char((d->>'hol')::date, 'DD.MM.YYYY'),
-      'Bezahlung: ' || case when d->>'pay' = 'twint' then 'TWINT im Voraus' else 'bei der Abholung' end, '',
+      'Bezahlung: ' || case d->>'pay' when 'twint' then 'TWINT im Voraus' when 'hol_twint' then 'TWINT bei der Abholung' when 'hol_bar' then 'bar bei der Abholung' else 'bei der Abholung' end, '',
       'Bitte im Auftragsbuch unter «Online» auf «WhatsApp senden» tippen:',
       'https://juicyfruitaccount.github.io/BSS-Auftragsbuch/', '',
       'Die Plätze sind drei Tage reserviert.'));

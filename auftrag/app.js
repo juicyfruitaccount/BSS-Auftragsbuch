@@ -13,7 +13,9 @@ const add=(s,n)=>{const d=D(s);d.setDate(d.getDate()+n);return iso(d)};
 const WD=['So','Mo','Di','Mi','Do','Fr','Sa'],WO=[1,2,3,4,5,6,0],MO=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
 const fd=s=>s?`${WD[D(s).getDay()]}, ${p2(D(s).getDate())}.${p2(D(s).getMonth()+1)}.${D(s).getFullYear()}`:'';
 const num=v=>{const n=parseFloat(String(v??'').replace(',','.'));return isNaN(n)?0:n},r05=n=>Math.round(n*20)/20,chf=n=>'CHF '+num(n).toFixed(2);
-const SAME='gleich wie längs',OTHER='__other',GR={over:'Overgrip ersetzen',basic:'Basicgrip ersetzen'},GS={over:'Overgrip',basic:'Basicgrip'},PAY={twint:'Per TWINT im Voraus',hol:'Bei der Abholung'};
+const SAME='gleich wie längs',OTHER='__other',GR={over:'Overgrip ersetzen',basic:'Basicgrip ersetzen'},GS={over:'Overgrip',basic:'Basicgrip'},PAY={twint:'Per TWINT im Voraus',hol_twint:'Per TWINT bei der Abholung',hol_bar:'Bar bei der Abholung',hol:'Bei der Abholung'};
+// Die Datenbank meldet, welche Zahlungsarten sie annimmt
+const pays=()=>(C&&Array.isArray(C.pays)?C.pays:['twint','hol']).filter(k=>PAY[k]);
 const plur=n=>n===1?'1 Schläger':n+' Schläger',mail=a=>/^[^\s@"<>]+@[^\s@"<>]+$/.test(a||'')?a:'';
 
 async function rpc(fn,body){let res;
@@ -74,7 +76,7 @@ ${S.d.r.map((r,i)=>i===S.act?rForm(i):`<div class="rk row sp"><div><h3>Schläger
 <label class="f"><span>Bemerkung (freiwillig)</span><textarea id="i-note" data-b="d.note" rows="2" maxlength="500">${E(S.d.note)}</textarea></label>${nav(1,'Weiter zum Termin')}`,
 3:()=>`<h2>Dein Termin</h2><div class="pick">${[['bring','Schläger bringen'],['hol','Schläger abholen']].map(([k,l])=>`<button data-a="which" data-v="${k}" aria-pressed="${S.which===k}" ${k==='hol'&&!S.d.bring?'disabled':''}>${l}<b>${fd(S.d[k])||'Tag wählen'}</b></button>`).join('')}</div>${er('date')}${cal()}
 <p class="h">${S.which==='hol'?holHint():'Wähle zuerst den Tag, an dem du vorbeikommst. Danach siehst du die freien Plätze zum Abholen.'}</p>${nav(1,'Auftrag prüfen')}`,
-4:()=>`<h2>Stimmt alles?</h2><div class="box">${sumDraft()}</div>${sel('d.pay','Wie möchtest du bezahlen?',opt('','Bitte wählen',S.d.pay)+Object.entries(PAY).map(([k,l])=>opt(k,l,S.d.pay)).join(''))}<p>Nach dem Absenden prüfen wir deinen Auftrag und schicken dir eine WhatsApp-Nachricht. Erst mit deiner Bestätigung auf dem Handy wird er verbindlich.</p>${fail?`<p class="err" role="alert">${E(fail)}</p>`:''}<div class="nav"><button class="b" data-a="back" ${busy?'disabled':''}>Zurück</button><button class="b y" data-a="send" ${busy?'disabled':''}>${busy?'Wird gesendet…':'Auftrag absenden'}</button></div>`};
+4:()=>`<h2>Stimmt alles?</h2><div class="box">${sumDraft()}</div>${sel('d.pay','Wie möchtest du bezahlen?',opt('','Bitte wählen',S.d.pay)+pays().map(k=>opt(k,PAY[k],S.d.pay)).join(''))}<p>Nach dem Absenden prüfen wir deinen Auftrag und schicken dir eine WhatsApp-Nachricht. Erst mit deiner Bestätigung auf dem Handy wird er verbindlich.</p>${fail?`<p class="err" role="alert">${E(fail)}</p>`:''}<div class="nav"><button class="b" data-a="back" ${busy?'disabled':''}>Zurück</button><button class="b y" data-a="send" ${busy?'disabled':''}>${busy?'Wird gesendet…':'Auftrag absenden'}</button></div>`};
 function cal(){const ym=S.month,[y,m]=ym.split('-').map(Number),n=new Date(y,m,0).getDate(),o=(new Date(y,m-1,1).getDay()+6)%7,d0=S.d,hol=S.which==='hol',last=add(C.today,120).slice(0,7);let h='';
   for(let i=1;i<=n;i++){const d=`${ym}-${p2(i)}`,s=d===d0.bring||d===d0.hol,mid=d0.bring&&d0.hol&&d>d0.bring&&d<d0.hol,l=left(d),show=hol&&isOpen(d)&&d>=add(d0.bring||C.today,C.min);
     h+=`<button data-a="day" data-v="${d}" ${i===1?`style="grid-column:${o+1}"`:''} class="${s?'sel':mid?'mid':''}${show?' n':''}" aria-label="${fd(d)}${show?`, ${l} Plätze frei`:''}" ${s?'aria-pressed="true"':''} ${free(d,S.which)?'':'disabled'}>${i}${show?`<small>${l?l+' frei':'voll'}</small>`:''}</button>`}
@@ -96,7 +98,7 @@ function check(n){const d=S.d;err={};
     const s=k=>{if(r[k]!=='own'&&!item('strings',r[k]))err[p+k]='Bitte Saite wählen'};s('main');K('kgM');if(!r.same){s('cross');K('kgC')}r.svc.forEach((x,j)=>{if(!item(x.k,x.v))err[p+`svc.${j}.v`]='Bitte auswählen oder Zeile entfernen'});
     if(f<0&&Object.keys(err).length>c)f=i});if(f>=0&&!Object.keys(err).some(k=>k.startsWith(`d.r.${S.act}.`)))S.act=f}
   if(n===3&&!(d.bring&&d.hol&&free(d.bring,'bring')&&free(d.hol,'hol')))err.date=d.hol&&!free(d.hol,'hol')?'Bis zu diesem Tag hat es nicht genug freie Plätze. Bitte einen späteren Abholtag wählen.':'Bitte Abgabetag und Abholtag wählen';
-  if(n===4&&!PAY[d.pay])err['d.pay']='Bitte Bezahlung wählen';
+  if(n===4&&!pays().includes(d.pay))err['d.pay']='Bitte Bezahlung wählen';
   return !Object.keys(err).length}
 
 /* Bestätigungsseite: Link aus der WhatsApp-Nachricht, https://tennisandmore.ch/#<geheimer Schlüssel> */

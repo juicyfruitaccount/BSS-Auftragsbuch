@@ -135,6 +135,13 @@ test('Bestätigen legt Kunde und Aufträge an, doppelt tippen ändert nichts', a
   assert.equal((await doc('meta', 'app')).nextNo, 9); assert.equal((await docs('models')).length, 1);
   assert.equal((await call('web_catalog')).days[add(3)], 2, 'bestätigte Aufträge dürfen nicht doppelt zählen');
 });
+test('Zahlungsarten: TWINT im Voraus, TWINT oder bar bei der Abholung', async () => {
+  assert.deepEqual((await call('web_catalog')).pays, ['twint', 'hol_twint', 'hol_bar']);
+  for (const [pay, re] of [['hol_twint', /per TWINT bei Abholung/], ['hol_bar', /bar bei Abholung/], ['hol', /zahlt bei Abholung/]]) {
+    const { no } = await call('web_submit', P({ pay })); await call('web_answer', await tokOf(no), true);
+    const o = (await docs('orders')).find(x => x.web === no); assert.match(o.notes, re); assert.equal(o.webPay, pay);
+  }
+});
 test('Bestehender Kunde wird erkannt und nicht verändert', async () => {
   const c = { id: 'c1', name: 'anna muster', phone: '079 555 01 23', notes: 'x', rackets: [{ id: 'r1', brand: 'Wilson', model: 'Blade 98 v9' }] };
   await put('customers', 'c1', c);

@@ -1171,7 +1171,8 @@ function materialForm(m){const n=!m;m=m||{name:'',cat:'Overgrip',price:''};
 
 /* ---------- Online-Aufträge (Kundenseite auftrag/, Datenbank supabase/online-auftraege.sql) ---------- */
 const WEB_ST={neu:['Neu','p-quick'],gesendet:['Wartet auf Bestätigung','st-in_arbeit'],best:['Bestätigt','st-fertig'],abgelehnt:['Abgelehnt','p-open']};
-const WEB_DEF={active:false,week:{0:0,1:4,2:4,3:4,4:4,5:4,6:0},day:{},min:1,mail:'bellafioresportservices@gmail.com',cond:'Mit der Bestätigung erteilst du den Auftrag verbindlich.\nBezahlung per TWINT im Voraus oder bei der Abholung des Schlägers.',off:{},url:'',
+const WEB_PAY={twint:'TWINT im Voraus',hol_twint:'TWINT bei Abholung',hol_bar:'Bar bei Abholung',hol:'Zahlt bei Abholung'};
+const WEB_DEF={active:false,week:{0:0,1:4,2:4,3:4,4:4,5:4,6:0},day:{},min:1,mail:'bellafioresportservices@gmail.com',cond:'Mit der Bestätigung erteilst du den Auftrag verbindlich.\nBezahlung per TWINT im Voraus oder bei der Abholung per TWINT oder bar.',off:{},url:'',
   msg:'Hallo {vorname}, danke für deinen Bespannungsauftrag Nr. {nr} ({anzahl}, {betrag}).\nBitte prüfe und bestätige ihn über diesen Link. Erst danach ist er verbindlich:\n{link}\n{firma}'};
 const webCfg=()=>({...WEB_DEF,...(S.settings.web||{})});
 function webSet(p){S.settings.web=JSON.parse(JSON.stringify({...webCfg(),...p}));render()}
@@ -1189,7 +1190,7 @@ function webCard(o){const [l,c]=WEB_ST[o.st]||[o.st,''],open=o.st==='neu'||o.st=
   return `<article class="order"><div class="o-top"><span class="o-no num">Online ${esc(o.no)}</span><span class="pill ${c}">${l}</span>${open&&!webHeld(o)?'<span class="pill p-open">Reservation abgelaufen</span>':''}<span class="sp"></span><span class="o-price num">${money(o.total)}</span></div>
   <div class="o-who">${esc(o.vor+' '+o.nach)} · <span class="num">${esc(o.tel)}</span></div>
   ${o.r.map((r,i)=>`<div class="o-spec">${o.r.length>1?`<b>${i+1}.</b> `:''}${r.model?esc(r.model)+' · ':''}${stringTxt(r)} · <span class="tension num">${esc(tensionTxt(r))}</span>${r.items.length?' · '+r.items.map(x=>esc(x.name)).join(', '):''}</div>`).join('')}
-  <div class="o-meta">Bringt ${fmtDs(o.bring)} · Holt ${fmtDs(o.hol)}${webPlan(o).some(d=>d!==o.hol)?` · Bespannen ${Object.entries(webPlan(o).reduce((a,d)=>(a[d]=(a[d]||0)+1,a),{})).map(([d,n])=>`${n}× ${fmtDs(d)}`).join(', ')}`:''} · ${o.pay==='twint'?'TWINT im Voraus':'Zahlt bei Abholung'}${o.note?' · '+esc(o.note):''}</div>
+  <div class="o-meta">Bringt ${fmtDs(o.bring)} · Holt ${fmtDs(o.hol)}${webPlan(o).some(d=>d!==o.hol)?` · Bespannen ${Object.entries(webPlan(o).reduce((a,d)=>(a[d]=(a[d]||0)+1,a),{})).map(([d,n])=>`${n}× ${fmtDs(d)}`).join(', ')}`:''} · ${WEB_PAY[o.pay]||WEB_PAY.hol}${o.note?' · '+esc(o.note):''}</div>
   <div class="o-actions">${open?`<button class="btn sm ${o.st==='neu'?'primary':''}" data-act="webMsg" data-id="${esc(o.id)}">${o.st==='neu'?'WhatsApp senden':'Nochmals senden'}</button>`:''}${o.st==='best'?'<button class="btn sm" data-act="go" data-id="auftraege">Zu den Aufträgen</button>':''}<button class="btn sm ghost" data-act="webDel" data-id="${esc(o.id)}">Löschen</button></div></article>`}
 const vWeb={
 eingang(){const g=[['Zu erledigen',o=>o.st==='neu'],['Wartet auf den Kunden',o=>o.st==='gesendet'],['Abgeschlossen',o=>o.st==='best'||o.st==='abgelehnt']];
