@@ -195,6 +195,7 @@ body.noapp .fab{display:none}
 .wcal .own{border:2px solid var(--court)}.wcal .sel{background:var(--court);color:var(--court-ink)}.wcal .sel small{color:inherit}.wcal button:disabled{opacity:.45;cursor:default}
 .wstep{display:flex;align-items:center;gap:8px}.wstep b{font-family:var(--f-display);font-size:1.9rem;min-width:44px;text-align:center}.wstep .btn{min-width:46px;min-height:46px;font-size:1.3rem}
 .wweek{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.wweek label{text-align:center;font-size:.85rem;font-weight:600}.wweek input{padding:8px 2px;text-align:center}
+.wpic{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-2px 0 12px}.wpic img{width:84px;height:84px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px}.wpic label{cursor:pointer;position:relative}.wpic input{position:absolute;inset:0;opacity:0;width:100%;height:100%;min-height:0;padding:0;cursor:pointer}
 .wtxt{display:grid;gap:6px}.wbar{display:flex;gap:6px;flex-wrap:wrap}.wbar .btn{min-width:42px}.wprev{overflow-wrap:anywhere}.wprev:not(:empty){background:var(--surface-2);border-radius:8px;padding:10px 12px}.wprev p,.wprev ul,.wprev h3{margin:6px 0 0}.wprev ul{padding-left:20px}
 .witem{display:flex;gap:10px;align-items:center;min-height:44px;border-bottom:1px solid var(--line);cursor:pointer}.witem span{flex:1}.witem input{width:20px;height:20px;min-height:0;accent-color:var(--court)}
 .fab{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:8;background:var(--ball);color:var(--ball-ink);border:0;border-radius:999px;padding:14px 20px;font-family:var(--f-display);font-weight:700;font-size:1.15rem;letter-spacing:.02em;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer}
@@ -400,8 +401,10 @@ async function flush(){if(!DB||!ready)return;if(flushing){again=true;return}flus
   }finally{flushing=false}
   if(again){again=false;return flush()}
   setSync(ok?'ok':'error');if(!ok)setTimeout(flush,8000)}
+let WIMG={}; // Bilder der Saiten für die Webseite, Kennung der Saite -> Bilddaten
 let WEB=[]; // Online-Aufträge: werden nur von der Datenbank geschrieben, nie von save()
 function applyOne(col,id,data){const k=col+'/'+id;
+  if(col==='webimg'){if(data&&data.img)WIMG[id]=data.img;else delete WIMG[id];return}
   if(col==='web'){WEB=WEB.filter(x=>x.id!==id);if(data)WEB.push(data);return}
   if(col==='meta'){if(!data)return;const dirty=synced[k]!==stable(metaOf());synced[k]=stable(data);
     if(!dirty)S.settings={...blank().settings,...(data.settings||{})};S.nextNo=Math.max(S.nextNo||1,data.nextNo||1);return}
@@ -414,7 +417,7 @@ async function fetchAll(){let all=[],from=0;
   return all}
 async function startSync(){ready=false;setSync('connecting');render();
   let rows;try{rows=await fetchAll()}catch(e){setSync('error');render();setTimeout(startSync,6000);return}
-  synced={};WEB=[];
+  synced={};WEB=[];WIMG={};
   if(!rows.length){S=blank();S.sample=false;
     try{const seed=await (await fetch('seed.json',{cache:'no-store'})).json();['strings','materials','models'].forEach(c=>{if(Array.isArray(seed[c])&&seed[c].length)S[c]=seed[c]})}catch(e){}
     ready=true;setSync('saving');render();flush()}
@@ -436,7 +439,7 @@ async function initSupa(){
   sb=window.supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{persistSession:true,autoRefreshToken:true}});DB=sb;
   const{data}=await sb.auth.getSession();
   if(data&&data.session){uidOwner=data.session.user.id;userEmail=data.session.user.email||'';startSync()}else{setSync('login');render()}
-  sb.auth.onAuthStateChange((ev,session)=>{if(ev==='SIGNED_OUT'){ready=false;uidOwner=null;S=blank();synced={};WEB=[];if(chan){sb.removeChannel(chan);chan=null}setSync('login');render()}})}
+  sb.auth.onAuthStateChange((ev,session)=>{if(ev==='SIGNED_OUT'){ready=false;uidOwner=null;S=blank();synced={};WEB=[];WIMG={};if(chan){sb.removeChannel(chan);chan=null}setSync('login');render()}})}
 S=blank();S.sample=false;
 
 if(!Array.isArray(S.materials))S.materials=S.sample?sampleMaterials():[];
@@ -1221,12 +1224,17 @@ function webMd(t){const inl=x=>esc(x).replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g,'<st
   String(t).split(/\r?\n/).forEach(z=>{z=z.trim();let m;if(!z)end();else if(m=/^#{1,3}\s+(.+)$/.exec(z)){end();h+=`<h3>${inl(m[1])}</h3>`}else if(m=/^[-•]\s+(.+)$/.exec(z)){if(p.length)end();l.push(inl(m[1]))}else{if(l.length)end();p.push(inl(z))}});end();return h}
 const webBar=id=>`<div class="wbar" role="group" aria-label="Formatierung">${[['b','<b>F</b>','Fett'],['i','<i>K</i>','Kursiv'],['h','Titel','Zwischentitel'],['l','• Liste','Aufzählung']].map(([k,l,t])=>`<button type="button" class="btn sm" data-act="webFmt" data-id="${k}|${esc(id)}" title="${t}" aria-label="${t}">${l}</button>`).join('')}</div>`;
 const webPrev=v=>v.trim()?`<span class="hint">Vorschau</span>${webMd(v)}`:'';
+const webPic=x=>`<div class="wpic">${WIMG[x.id]?`<img src="${esc(WIMG[x.id])}" alt="Bild ${esc(x.name)}">`:'<span class="hint">Noch kein Bild</span>'}<label class="btn sm">${WIMG[x.id]?'Bild ersetzen':'Bild hinzufügen'}<input type="file" accept="image/*" id="wi-${esc(x.id)}" data-change="webImg" data-id="${esc(x.id)}"></label>${WIMG[x.id]?`<button type="button" class="btn sm ghost" data-act="webImgDel" data-id="${esc(x.id)}">Entfernen</button>`:''}</div>`;
+/* Bild im Gerät verkleinern, damit die Webseite auch unterwegs schnell lädt */
+async function webShrink(file){const u=URL.createObjectURL(file);
+  try{const im=new Image();im.src=u;await im.decode();const k=Math.min(1,640/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*k));c.height=Math.max(1,Math.round(im.naturalHeight*k));
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);let q=.85,d;do{d=c.toDataURL('image/jpeg',q);q-=.12}while(d.length>110000&&q>.3);return d}finally{URL.revokeObjectURL(u)}}
 vWeb.seiten=()=>{const t=webTxt(),d=ui.webT||{},f=(id,l,v,max,ph,h)=>`<div class="wtxt"><label class="hint" for="wt-${esc(id)}"><b>${l}</b></label>${webBar(id)}<textarea id="wt-${esc(id)}" data-input="webText" data-id="${esc(id)}" maxlength="${max}" placeholder="${esc(ph)}" style="min-height:${h}px">${esc(d[id]??v)}</textarea><div class="wprev" id="wp-${esc(id)}">${webPrev(d[id]??v)}</div></div>`;
   return `<form data-submit="webTexts" style="display:grid;gap:16px"><p class="hint" style="margin:0">Diese Texte erscheinen auf deiner Webseite. Eine leere Zeile beginnt einen neuen Absatz. Zum Formatieren Text markieren und auf einen Knopf tippen. Die Sternchen im Textfeld sind auf der Webseite nicht sichtbar.</p>
   <div class="panel"><h3>Seite «Auftrag erfassen»</h3>${webHead('auftrag',t,d)}</div>
   <div class="panel"><h3>Seite «Über»</h3>${webHead('ueber',t,d)}${f('about','Dein Text',t.about,8000,'Wer bin ich? Seit wann bespanne ich Schläger? Womit arbeite ich? Was ist mir wichtig? Warum mache ich das gerne?',240)}<p class="hint" style="margin:0">Solange hier nichts steht, ist die Seite auf der Webseite nicht sichtbar.</p></div>
   <div class="panel"><h3>Seite «Saiten»</h3>${webHead('saiten',t,d)}${f('intro','Einleitung (freiwillig)',t.intro,2000,'z.B. wie du bei der Auswahl hilfst',90)}
-  ${webStrs().map(x=>f('s_'+x.id,esc(x.name)+(x.gauge?`, ${esc(x.gauge)} mm`:'')+(webCfg().off[x.id]?' (online ausgeblendet)':''),t.s[x.id]||'',2000,'Für wen eignet sich diese Saite? Wie spielt sie sich?',90)).join('')||'<p class="hint">Noch keine Saiten mit Preis in den Stammdaten.</p>'}</div>
+  ${webStrs().map(x=>f('s_'+x.id,esc(x.name)+(x.gauge?`, ${esc(x.gauge)} mm`:'')+(webCfg().off[x.id]?' (online ausgeblendet)':''),t.s[x.id]||'',2000,'Für wen eignet sich diese Saite? Wie spielt sie sich?',90)+webPic(x)).join('')||'<p class="hint">Noch keine Saiten mit Preis in den Stammdaten.</p>'}</div>
   <div><button class="btn primary">Speichern</button></div></form>`};
 function vOnline(){const w=webCfg(),v=ui.webV||'eingang';
   return `<div class="bar"><h2>Online-Aufträge</h2><button class="btn ${w.active?'':'primary'}" data-act="webActive">${w.active?'Ausschalten':'Einschalten'}</button></div>
@@ -1241,6 +1249,7 @@ function webMarkSent(id){const o=WEB.find(x=>x.id===id);if(!o)return;
 let returnToOrder=false;
 const A={
   go(v){ui.view=v;render();scrollTo(0,0)},
+  webImgDel(id){confirmBox('Dieses Bild von der Webseite entfernen?','Entfernen',async()=>{const{error}=await sb.from('docs').delete().eq('owner',uidOwner).eq('col','webimg').eq('id',id);if(error){toast('Entfernen nicht möglich. Bitte Verbindung prüfen.');return}delete WIMG[id];render();toast('Bild entfernt')})},
   webFmt(v){const[k,id]=v.split(/\|(.*)/),t=document.getElementById('wt-'+id);if(!t)return;let a=t.selectionStart,b=t.selectionEnd,x=t.value;
     if(k==='h'||k==='l'){a=x.lastIndexOf('\n',a-1)+1;const e=x.indexOf('\n',b);b=e<0?x.length:e}
     else{while(a<b&&/\s/.test(x[a]))a++;while(b>a&&/\s/.test(x[b-1]))b--}
@@ -1376,7 +1385,7 @@ const A={
   backup(){openModal(`<div class="sheet-h"><h3>Sicherung</h3><button class="btn ghost sm" data-act="close">Schliessen</button></div><p class="hint">Diesen Text kopieren und aufbewahren.</p><textarea id="bk" readonly style="min-height:200px;font-family:ui-monospace,monospace;font-size:.8rem">${esc(JSON.stringify(S))}</textarea><div class="sheet-f"><button class="btn primary" data-act="copyBk">Kopieren</button></div>`)},
   copyBk(){const t=$('#bk');copy(t.value,t)},
   restore(){openModal(`<form data-submit="doRestore" style="display:grid;gap:14px"><div class="sheet-h"><h3>Sicherung einspielen</h3><button type="button" class="btn ghost sm" data-act="close">Schliessen</button></div><p class="hint">Sicherungstext einfügen oder Datei wählen. Die aktuellen Daten werden ersetzt.</p><textarea id="rs" name="data" style="min-height:160px;font-family:ui-monospace,monospace;font-size:.8rem"></textarea><input id="rsf" type="file" accept=".json,.txt,application/json,text/plain" data-change="restoreFile"><div class="sheet-f"><button type="button" class="btn" data-act="close">Abbrechen</button><button class="btn primary">Einspielen</button></div></form>`)},
-  wipe(){confirmBox('Wirklich alle Kunden, Aufträge und Saiten löschen? Das kann nicht rückgängig gemacht werden.','Alles löschen',()=>{S=blank();WEB=[];sb.from('docs').delete().eq('owner',uidOwner).eq('col','web').then(()=>{});render();toast('Alle Daten gelöscht')})}
+  wipe(){confirmBox('Wirklich alle Kunden, Aufträge und Saiten löschen? Das kann nicht rückgängig gemacht werden.','Alles löschen',()=>{S=blank();WEB=[];sb.from('docs').delete().eq('owner',uidOwner).eq('col','web').then(()=>{});sb.from('docs').delete().eq('owner',uidOwner).eq('col','webimg').then(()=>{});WIMG={};render();toast('Alle Daten gelöscht')})}
 };
 const SUBMIT={
   webRange(f){const d=fd(f),day={...webCfg().day},n=webInt(d.n);if(!d.a||!d.b||d.b<d.a||addDays(d.a,366)<d.b){toast('Bitte einen gültigen Zeitraum bis höchstens ein Jahr wählen');return}
@@ -1437,6 +1446,9 @@ const SUBMIT={
   doRestore(f){try{const d=JSON.parse(f.querySelector('#rs').value);if(!d||!Array.isArray(d.customers)||!Array.isArray(d.orders))throw 0;S=Object.assign(blank(),d);closeModal();render();toast('Sicherung eingespielt')}catch(e){toast('Das ist keine gültige Sicherung. Bitte den vollständigen Text einfügen.')}}
 };
 const CHANGE={
+  async webImg(el){const id=el.dataset.id,file=el.files[0];if(!file)return;let img;try{img=await webShrink(file)}catch(e){toast('Dieses Bild kann nicht gelesen werden. Bitte ein JPG oder PNG wählen.');el.value='';return}
+    const{error}=await sb.from('docs').upsert({owner:uidOwner,col:'webimg',id,data:{id,img},updated_at:new Date().toISOString()});if(error){toast('Bild konnte nicht gespeichert werden. Bitte nochmals versuchen.');el.value='';return}
+    WIMG[id]=img;render();toast('Bild gespeichert')},
   webWeek(el){webSet({week:{...webCfg().week,[el.dataset.id]:webInt(el.value)}})},
   webOff(el){const off={...webCfg().off};if(el.checked)delete off[el.dataset.id];else off[el.dataset.id]=true;webSet({off})},
   orderCustomer(el){const c=cust(el.value);$('#o-racket').innerHTML=racketOptions(c,'');if(c&&c.rackets.length===1){$('#o-racket').value=c.rackets[0].id;CHANGE.orderRacket($('#o-racket'))}else $('#o-savepref-wrap').hidden=true},

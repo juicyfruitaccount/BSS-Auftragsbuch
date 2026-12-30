@@ -152,7 +152,8 @@ function para(t){const inl=x=>E(x).replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g,'<stron
   const end=()=>{if(p.length)h+=`<p>${p.join('<br>')}</p>`;if(l.length)h+=`<ul>${l.map(x=>`<li>${x}</li>`).join('')}</ul>`;p=[];l=[]};
   String(t).split(/\r?\n/).forEach(z=>{z=z.trim();let m;if(!z)end();else if(m=/^#{1,3}\s+(.+)$/.exec(z)){end();h+=`<h3>${inl(m[1])}</h3>`}else if(m=/^[-•]\s+(.+)$/.exec(z)){if(p.length)end();l.push(inl(m[1]))}else{if(l.length)end();p.push(inl(z))}});end();return h}
 const toOrder=()=>`<div><a class="b p lk" href="#auftrag">${E(tt('#auftrag',0))}</a></div>`;
-const vSaiten=()=>`<div class="g">${P.intro?`<div class="card g">${para(P.intro)}</div>`:''}<div class="strs">${P.strings.map(x=>`<article class="card"><h2>${E(x.name)}</h2><p class="h">${E([x.type,x.gauge?x.gauge+' mm':''].filter(Boolean).join(' · '))}</p>${para(x.text)}<p class="pr">${chf(x.price)}</p></article>`).join('')}</div><p class="h">Preise pro Schläger für die Saite, dazu kommt die Arbeit.</p>${toOrder()}</div>`;
+let IM=null; // Bilder der Saiten, erst auf der Seite «Saiten» geladen
+const vSaiten=()=>`<div class="g">${P.intro?`<div class="card g">${para(P.intro)}</div>`:''}<div class="strs">${P.strings.map(x=>`<article class="card">${x.img?`<div class="pic">${IM&&/^data:image\/jpeg;base64,/.test(IM[x.id]||'')?`<img src="${E(IM[x.id])}" alt="${E(x.name)}">`:''}</div>`:''}<h2>${E(x.name)}</h2><p class="h">${E([x.type,x.gauge?x.gauge+' mm':''].filter(Boolean).join(' · '))}</p>${para(x.text)}<p class="pr">${chf(x.price)}</p></article>`).join('')}</div><p class="h">Preise pro Schläger für die Saite, dazu kommt die Arbeit.</p>${toOrder()}</div>`;
 const vUeber=()=>`<div class="narrow wide g">${para(P.about)}${toOrder()}</div>`;
 // Telefonnummern aus der Quittungsadresse nie anzeigen
 const addr=a=>String(a||'').replace(/[ \t,;·|]*(?:(?:tel|telefon|mobile?|natel|handy|phone)[.: \t]*)?(?:\+|\b00?)\d[\d ()\/.'-]{7,}\d/gi,'').split(/\r?\n/).map(z=>z.trim()).filter(Boolean).join('\n');
@@ -161,7 +162,9 @@ async function boot(){const me=++run,h=location.hash,m=/^#(?:b=)?([0-9a-f]{32}|[
   if(T){$('#ti').textContent='Auftrag bestätigen';$('#su').textContent='Bitte prüfe deine Angaben und bestätige den Auftrag.'}else if(P&&(!isPage(h)||has(h)))head(isPage(h)?h:'#auftrag');draw();
   if(!P)try{P=await rpc('web_pages')}catch(e){P=null}
   if(me!==run)return;const pg=isPage(h)&&has(h)?h:'#auftrag',dt=T?'Auftrag bestätigen':tt(pg,0);nav_(T?'':pg);document.title=dt+(/tennisandmore/i.test(dt)?'':', tennisandmore.ch');if(!T)head(pg);
-  if(!T&&pg!=='#auftrag'){foot(P);view=pg==='#saiten'?vSaiten:vUeber;return draw(1)}
+  if(!T&&pg!=='#auftrag'){foot(P);view=pg==='#saiten'?vSaiten:vUeber;draw(1);
+    if(pg==='#saiten'&&!IM&&P.strings.some(x=>x.img))try{const i=await rpc('web_images');IM=i||{};if(me===run)draw()}catch(e){}
+    return}
   try{
     if(T){O=await rpc('web_order',{p_tok:T});if(me!==run)return;if(O)foot(O);view=O?vConfirm:()=>info('Diesen Auftrag gibt es nicht mehr','Bitte prüfe, ob du den ganzen Link geöffnet hast.','<div><a class="b p lk" href="./">Neuen Auftrag erfassen</a></div>')}
     else{const c=await rpc('web_catalog');if(me!==run)return;C=c;foot(C);if(!C.active){$('#su').textContent='';view=()=>info('Zurzeit nehmen wir online keine Aufträge an',mail(C.mail)?`Bitte melde dich per E-Mail: <a href="mailto:${E(C.mail)}">${E(C.mail)}</a>`:'Bitte versuche es später nochmals.')}
