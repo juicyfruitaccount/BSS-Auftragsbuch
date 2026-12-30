@@ -215,7 +215,14 @@ test('Seiten: Texte und Saiten sind öffentlich, sonst nichts', async () => {
   await put('customers', 'c1', { id: 'c1', name: 'Geheim Person' });
   await settings({ ...WEB(), active: false, off: { s2: true }, texts: { intro: 'Hallo', about: 'Ich', s: { s1: 'Viel Spin', s2: 'versteckt' } } });
   const p = await call('web_pages');
-  assert.deepEqual(p.strings, [{ name: 'Babolat RPM Blast', gauge: '1.25', type: null, price: 22, text: 'Viel Spin' }]);
+  assert.deepEqual(p.strings, [{ id: 's1', img: false, name: 'Babolat RPM Blast', gauge: '1.25', type: null, price: 22, text: 'Viel Spin' }]);
   assert.deepEqual([p.intro, p.about], ['Hallo', 'Ich']); assert.doesNotMatch(JSON.stringify(p), /Geheim|versteckt/);
   await settings(WEB()); assert.equal((await call('web_pages')).about, '');
+});
+
+test('Bilder der Saiten: nur angebotene Saiten und nur echte Bilddaten', async () => {
+  const ok = 'data:image/jpeg;base64,/9j/4AAQ=='; await settings({ ...WEB(), off: { s2: true } }); await put('strings', 's3', { id: 's3', name: 'Dritte', price: 9 });
+  await put('webimg', 's1', { img: ok }); await put('webimg', 's2', { img: ok }); await put('webimg', 's3', { img: 'data:image/svg+xml;base64,AAAA' }); await put('webimg', 'c1', { img: ok });
+  assert.deepEqual(await call('web_images'), { s1: ok }); assert.deepEqual((await call('web_pages')).strings.map(x => [x.id, x.img]), [['s1', true], ['s3', false]]);
+  await assert.rejects(anon(`select bss_private.web_img('s2')`), /permission denied/);
 });

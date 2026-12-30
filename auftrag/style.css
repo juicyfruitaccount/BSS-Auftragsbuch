@@ -70,3 +70,4 @@ header .w{display:flex;align-items:center;justify-content:space-between;gap:6px 
 @media(max-width:400px){#nav a{font-size:13.5px;padding-inline:2px}}
 .card ul,.wide ul{margin:0;padding-left:22px;display:grid;gap:5px}.wide h3{font-size:21px;margin-top:8px}
 .f>label{justify-self:start}
+.pic{height:200px;display:grid;place-items:center;margin-bottom:4px}.pic img{max-width:100%;max-height:200px;object-fit:contain;border-radius:8px}

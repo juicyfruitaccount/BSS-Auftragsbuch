@@ -130,6 +130,13 @@ test('Telefonnummer der Quittung bleibt auch ohne neues Skript unsichtbar', asyn
   await db.exec(`create or replace function bss_private.no_phone(v text) returns text language sql immutable as $$ select v $$`);
   const a = await site(); assert.equal(await a.page.innerText('#fo'), 'BSS Test, Teststrasse 1, 5442 Fislisbach'); await a.close(); await db.exec(def);
 });
+test('Seite Saiten zeigt die Bilder, andere Seiten laden sie nicht', async () => {
+  const jpg = await browser.newPage().then(async p => { const d = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 60; c.height = 40; return c.toDataURL('image/jpeg'); }); await p.close(); return d; });
+  await db.query('insert into docs values($1,$2,$3,$4,now())', [ME, 'webimg', 's1', { img: jpg }]);
+  const a = await site(), p = a.page, calls = []; p.on('request', r => calls.push(r.url())); await p.click('#nav a:nth-child(2)'); await p.waitForSelector('.pic img');
+  assert.equal(await p.locator('.pic').count(), 1); assert.equal(await p.locator('.pic img').evaluate(e => e.decode().then(() => e.naturalWidth)), 60); assert.ok(await wide(p));
+  assert.equal(calls.filter(u => u.endsWith('web_images')).length, 1); await a.close();
+});
 test('Falscher Link und ausgeschaltete Seite zeigen eine klare Meldung', async () => {
   const a = await site('#b=' + '0'.repeat(32)); assert.match(await a.page.innerText('main'), /gibt es nicht mehr/); await a.close();
   await db.exec(`update docs set data=jsonb_set(data,'{settings,web,active}','false') where col='meta'`);
@@ -188,4 +195,13 @@ test('Auftragsbuch: Formatierknöpfe setzen und entfernen, Vorschau zeigt das Er
   await app.act('webFmt', 'i|about'); await app.act('webFmt', 'b|about'); assert.equal(await val(), 'Ich spiele gerne');
   await app.act('webFmt', 'l|about'); assert.equal(await val(), '- Ich spiele gerne'); await app.act('webFmt', 'l|about'); await app.act('webFmt', 'h|about'); assert.equal(await p.innerText('#wp-about h3'), 'Ich spiele gerne');
   assert.equal(await app.ev(() => ui.webT.about), '## Ich spiele gerne'); assert.ok(await app.ev(() => document.documentElement.scrollWidth <= innerWidth)); await app.close();
+});
+test('Auftragsbuch: Bild einer Saite verkleinern, speichern, entfernen; getippter Text bleibt', async () => {
+  const app = await openApp({ rows: dbRows() }), p = app.page; await app.act('go', 'online'); await app.act('webTab', 'seiten'); await p.fill('#wt-about', 'Entwurf');
+  const png = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 2000; c.height = 1000; c.getContext('2d').fillRect(0, 0, 500, 500); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+  await p.setInputFiles('#wi-s1', { name: 'x.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector('.wpic img');
+  assert.deepEqual(await p.locator('.wpic img').evaluate(e => e.decode().then(() => [e.naturalWidth, e.naturalHeight])), [640, 320]); assert.equal(await p.inputValue('#wt-about'), 'Entwurf');
+  const r = (await app.db()).find(x => x.col === 'webimg'); assert.equal(r.id, 's1'); assert.match(r.data.img, /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/); assert.ok(r.data.img.length < 110000);
+  await p.setInputFiles('#wi-s2', { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('kein Bild') }); await p.waitForSelector('text=kann nicht gelesen werden');
+  await app.act('webImgDel', 's1'); await app.act('confirmYes'); await p.waitForFunction(() => !Object.keys(WIMG).length); assert.equal((await app.db()).filter(x => x.col === 'webimg').length, 0); await app.close();
 });
